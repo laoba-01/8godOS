@@ -627,6 +627,8 @@ Expected:屏幕出现 `h`;M9/M8 自检全 PASS;没有 `unhandled IRQ`。定时�
 - M9 自检仍 PASS;
 - `Hello` 正常。
 
+> **订正(2026-11-21 实测)**:`total` 是 PMM 跟踪上限(1GB 封顶, `PMM_MAX_PHYS`), 256MB 与 512MB 都是 **262144**; 变化的是 `free`(256MB: 65218, 512MB: 130754)。比 M8 记录的 65220/130756 各少 2 帧 —— M9 内核变大, `pmm_init` 保留的内核镜像/页表帧多用了 2 个。
+
 - [ ] **Step 6: Commit**
 
 ```bash

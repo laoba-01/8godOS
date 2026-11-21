@@ -4,6 +4,8 @@
  *            队员「接着来」走效率出口, 由 AI 代写并代跑验收。
  *            2026-11-21, M9 Task 3: 抢占自检(A/B 自旋) + thread_create 的
  *            irq_save/irq_restore 临界区(修复编译期重排引发的 #DF 竞态)。
+ *            2026-11-21, M9 Task 4: 主线程恢复自检(main resumed) + coop 退出后
+ *            额外 yield 一次, 专门验证 pick_next 跳过 DEAD。
  *
  * 本文件只回答一个问题: 现在该跑哪个线程?
  *   - 它不懂硬件节拍(那是 timer.c/pit.c);
@@ -280,6 +282,13 @@ int sched_self_test(void) {
         thread_yield();
     }
 
+    /*
+     * 再让出一次: 此时 coop 已经 DEAD。
+     * 正常实现下 pick_next 跳过 DEAD、找不到 RUNNABLE, 返回 main, 不产生切换;
+     * 若 pick_next 不跳过 DEAD, 这里就会把死线程的栈装回 RSP。
+     */
+    thread_yield();
+
     uint64_t sw = sched_switches() - sw0;
 
     if (coop_done == 1 && coop_count == 3 && sw >= 6) {
@@ -338,10 +347,18 @@ int sched_self_test(void) {
 
     uint64_t psw = sched_switches() - psw0;
 
-    if (spin_a > 0 && spin_b > 0 && psw >= 20) {
+    if (a_done && b_done && spin_a > 0 && spin_b > 0 && psw >= 20) {
         vga_printf("M9/SCHED: preempt A=%lu B=%lu switches=%lu PASS\n",
                    (unsigned long)spin_a, (unsigned long)spin_b,
                    (unsigned long)psw);
+
+        /*
+         * 这行必须由主线程打出来, 它同时证明三件事:
+         *   1. A/B 的 thread_exit() 把控制权交回了线程 0;
+         *   2. pick_next 没有选到 DEAD;
+         *   3. 主线程的栈和上下文完好。
+         */
+        vga_printf("M9/SCHED: main resumed PASS\n");
         return 0;
     }
 

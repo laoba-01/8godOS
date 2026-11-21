@@ -34,6 +34,7 @@
 #include "heap.h"
 #include "pic.h"
 #include "keyboard.h"
+#include "timer.h"
 
 /*
  * M6 用例开关。一次运行只能验一条:
@@ -109,6 +110,15 @@ void kmain(uint64_t mb_info) {
     }
 
     pic_init();
+
+    /*
+     * M9: PIT 100Hz + IRQ0。
+     * timer_init 必须在 pic_unmask(1) 之前 —— 它内部按顺序做三件事:
+     *   编程 8254 通道 0 → 注册 IRQ0 handler → pic_unmask(0)。
+     * 此刻 IF 仍是 0: PIT 已经开始计数, 但中断要等 timer_self_test 里 sti 才第一次进来。
+     * IMR 最终由 0xFD(M7 只开 IRQ1)变为 0xFC(再开 IRQ0)。
+     */
+    timer_init(100);
     pic_unmask(1);
     keyboard_init();
 
@@ -133,6 +143,17 @@ void kmain(uint64_t mb_info) {
 
     if (heap_self_test() != 0) {
         vga_printf("M8/HEAP: self-test failed, halt\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
+    }
+
+    /*
+     * M9 自检必须排在 M8 自检之后: 前三项在 IF=0 下跑, 不希望被 tick 打断。
+     * timer_self_test 会 sti 并保持 IF=1, 之后的 Hello 与主循环都在开中断状态。
+     */
+    if (timer_self_test() != 0) {
+        vga_printf("M9/PIT: self-test failed, halt\n");
         for (;;) {
             __asm__ volatile ("cli; hlt");
         }

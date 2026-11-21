@@ -6,6 +6,8 @@
  *            irq_save/irq_restore 临界区(修复编译期重排引发的 #DF 竞态)。
  *            2026-11-21, M9 Task 4: 主线程恢复自检(main resumed) + coop 退出后
  *            额外 yield 一次, 专门验证 pick_next 跳过 DEAD。
+ *            2026-11-21 复查(M9 Task 5): main resumed 自检增加 dead_count == 2,
+ *            防止 worker 未真正执行 thread_exit 时假通过。
  *
  * 本文件只回答一个问题: 现在该跑哪个线程?
  *   - 它不懂硬件节拍(那是 timer.c/pit.c);
@@ -33,6 +35,7 @@ static volatile uint64_t spin_b;
 static volatile int sched_stop;
 static volatile int a_done;
 static volatile int b_done;
+static volatile int dead_count;   /* thread_exit 里、state=DEAD 之后累加 */
 
 /*
  * 保存并关闭中断。thread_create 期间必须原子:
@@ -204,7 +207,7 @@ void sched_preempt(void) {
 }
 
 void sched_tick(void) {
-    /* 本任务还没有调用者; Task 3 让 timer_irq 调它。 */
+    /* timer_irq 每个 tick 调它; 这里只置标志, 真正切栈在 irq_dispatch 的 EOI 之后。 */
     need_resched = 1;
 }
 
@@ -222,6 +225,7 @@ void thread_exit(void) {
      */
     __asm__ volatile ("cli" ::: "memory");
     current->state = THREAD_DEAD;
+    dead_count++;
     need_resched = 1;
     sched_preempt();
 
@@ -309,6 +313,7 @@ int sched_self_test(void) {
     sched_stop = 0;
     a_done = 0;
     b_done = 0;
+    dead_count = 0;
 
     uint64_t psw0 = sched_switches();
 
@@ -336,7 +341,7 @@ int sched_self_test(void) {
 
     uint64_t t1 = timer_ticks();
     for (uint64_t i = 0; i < 100000000ULL; i++) {
-        if (a_done && b_done) {
+        if (a_done && b_done && dead_count == 2) {
             break;
         }
         if (timer_ticks() - t1 >= 25) {
@@ -347,23 +352,24 @@ int sched_self_test(void) {
 
     uint64_t psw = sched_switches() - psw0;
 
-    if (a_done && b_done && spin_a > 0 && spin_b > 0 && psw >= 20) {
+    if (a_done && b_done && dead_count == 2 &&
+        spin_a > 0 && spin_b > 0 && psw >= 20) {
         vga_printf("M9/SCHED: preempt A=%lu B=%lu switches=%lu PASS\n",
                    (unsigned long)spin_a, (unsigned long)spin_b,
                    (unsigned long)psw);
 
         /*
          * 这行必须由主线程打出来, 它同时证明三件事:
-         *   1. A/B 的 thread_exit() 把控制权交回了线程 0;
-         *   2. pick_next 没有选到 DEAD;
+         *   1. A/B 都真的执行了 thread_exit()(dead_count == 2, 不是只看 done 标志);
+         *   2. pick_next 没有选到 DEAD, 否则主线程不会回到这里;
          *   3. 主线程的栈和上下文完好。
          */
         vga_printf("M9/SCHED: main resumed PASS\n");
         return 0;
     }
 
-    vga_printf("M9/SCHED: preempt A=%lu B=%lu switches=%lu FAIL\n",
+    vga_printf("M9/SCHED: preempt A=%lu B=%lu dead=%lu switches=%lu FAIL\n",
                (unsigned long)spin_a, (unsigned long)spin_b,
-               (unsigned long)psw);
+               (unsigned long)dead_count, (unsigned long)psw);
     return -1;
 }

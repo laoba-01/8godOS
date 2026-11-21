@@ -13,7 +13,7 @@
 #define SCHED_MAX_THREADS    8          /* 线程 0 + 7 个创建槽 */
 #define THREAD_STACK_SIZE    0x4000U    /* 每线程 16KB = 4 页 */
 #define THREAD_STACK_ALLOC   0x5000U    /* 16KB + 4KB 对齐余量 */
-#define SCHED_QUANTUM_TICKS  1          /* 每个 tick 都考虑切换 */
+#define SCHED_QUANTUM_TICKS  1          /* M9 固定为 1: 每个 tick 都考虑切换 */
 
 /*
  * 线程状态机:
@@ -61,7 +61,7 @@ void sched_preempt(void);
 /* 自启动以来的上下文切换次数。 */
 uint64_t sched_switches(void);
 
-/* 协作线程自检; 成功返回 0, 失败返回 -1。 */
+/* 调度器自检(协作切换 + 抢占轮转 + 主线程恢复); 成功返回 0, 失败返回 -1。 */
 int sched_self_test(void);
 
 /* switch.asm: 保存 callee-saved 现场并换栈。 */

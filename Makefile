@@ -5,7 +5,8 @@
 #            Task 5 的 keyboard.o)、2026-11-01(M8 Task 1 的 mb2.o / pmm.o)、
 #            2026-11-07(M8 Task 3 的 vm.o 规则与链接项; Task 5 的 idt.o/vm.o 依赖;
 #            Task 6 的 heap.o 规则与链接项)、
-#            2026-11-21(M9 Task 1 的 pit.o / timer.o 规则与链接项)。
+#            2026-11-21(M9 Task 1 的 pit.o / timer.o 规则与链接项;
+#            Task 2 的 sched.o / switch.o 规则与链接项)。
 
 AS := nasm
 CC := gcc
@@ -34,7 +35,7 @@ $(BUILD_DIR):
 $(BUILD_DIR)/boot.o: src/boot.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(BUILD_DIR)/kernel.o: src/kernel.c src/vga.h src/idt.h src/pmm.h src/vm.h src/heap.h src/pic.h src/keyboard.h src/timer.h | $(BUILD_DIR)
+$(BUILD_DIR)/kernel.o: src/kernel.c src/vga.h src/idt.h src/pmm.h src/vm.h src/heap.h src/pic.h src/keyboard.h src/timer.h src/sched.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/vga.o: src/vga.c src/vga.h src/io.h | $(BUILD_DIR)
@@ -73,16 +74,24 @@ $(BUILD_DIR)/pit.o: src/pit.c src/pit.h src/io.h | $(BUILD_DIR)
 $(BUILD_DIR)/timer.o: src/timer.c src/timer.h src/pit.h src/irq.h src/pic.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/sched.o: src/sched.c src/sched.h src/heap.h src/vga.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/switch.o: src/switch.asm | $(BUILD_DIR)
+	$(AS) $(ASFLAGS) $< -o $@
+
 $(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/vga.o \
            $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o $(BUILD_DIR)/irq.o \
            $(BUILD_DIR)/pic.o $(BUILD_DIR)/keyboard.o \
            $(BUILD_DIR)/mb2.o $(BUILD_DIR)/pmm.o $(BUILD_DIR)/vm.o \
-           $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o src/linker.ld
+           $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
+           $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o \
 	      $(BUILD_DIR)/vga.o $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o \
 	      $(BUILD_DIR)/irq.o $(BUILD_DIR)/pic.o $(BUILD_DIR)/keyboard.o \
 	      $(BUILD_DIR)/mb2.o $(BUILD_DIR)/pmm.o $(BUILD_DIR)/vm.o \
-	      $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o
+	      $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
+	      $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o
 
 iso: $(ISO)
 

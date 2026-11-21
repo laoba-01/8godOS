@@ -1,0 +1,242 @@
+/*
+ * 来源声明 —— 详见 docs/AI-使用记录.md
+ *   AI 生成: 2026-11-21, M9 Task 2。原档位 🔴(线程表/选线程/切换策略承载 M9 概念);
+ *            队员「接着来」走效率出口, 由 AI 代写并代跑验收。
+ *
+ * 本文件只回答一个问题: 现在该跑哪个线程?
+ *   - 它不懂硬件节拍(那是 timer.c/pit.c);
+ *   - 它不懂寄存器现场怎么压栈(那是 switch.asm);
+ *   - 它只维护线程状态, 并在切换点调用 context_switch。
+ */
+#include "sched.h"
+#include "heap.h"
+#include "vga.h"
+
+static thread_t threads[SCHED_MAX_THREADS];
+static thread_t *current;
+
+/* IRQ 上下文写、线程上下文读。 */
+static volatile int need_resched;
+
+static uint64_t switches;
+
+static volatile uint64_t coop_count;
+static volatile int coop_done;
+
+void sched_init(void) {
+    for (size_t i = 0; i < SCHED_MAX_THREADS; i++) {
+        threads[i].rsp = 0;
+        threads[i].stack_base = NULL;
+        threads[i].stack_size = 0;
+        threads[i].fn = NULL;
+        threads[i].name = NULL;
+        threads[i].state = THREAD_UNUSED;
+        threads[i].id = i;
+    }
+
+    /* 线程 0 = main, 用 .bootstrap 的 16KB 启动栈, 永不退出。 */
+    threads[0].name = "main";
+    threads[0].state = THREAD_RUNNING;
+
+    current = &threads[0];
+    need_resched = 0;
+    switches = 0;
+}
+
+/*
+ * 从 current 的下一个槽开始环形扫描, 取第一个 RUNNABLE。
+ * RUNNING(自己)/UNUSED/DEAD 都跳过; 找不到就继续跑当前线程。
+ */
+static thread_t *pick_next(void) {
+    size_t cur = (size_t)(current - threads);
+
+    for (size_t step = 1; step < SCHED_MAX_THREADS; step++) {
+        thread_t *t = &threads[(cur + step) % SCHED_MAX_THREADS];
+        if (t->state == THREAD_RUNNABLE) {
+            return t;
+        }
+    }
+
+    return current;
+}
+
+int thread_create(const char *name, void (*fn)(void)) {
+    size_t slot = 0;
+    for (size_t i = 1; i < SCHED_MAX_THREADS; i++) {
+        if (threads[i].state == THREAD_UNUSED) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == 0) {
+        return -1;
+    }
+
+    uint8_t *raw = (uint8_t *)kmalloc(THREAD_STACK_ALLOC);
+    if (raw == NULL) {
+        return -1;
+    }
+
+    /*
+     * 从 kmalloc 的块里向上对齐出一个 4KB 对齐的 16KB 栈。
+     * 分配 0x5000(20KB) 保证对齐后仍剩得下 16KB; 余量不回收(M9 允许泄漏)。
+     */
+    uint8_t *base = (uint8_t *)(((uintptr_t)raw + 4095U) & ~(uintptr_t)4095U);
+    uint8_t *top = base + THREAD_STACK_SIZE;
+
+    /*
+     * 预 fault 4 个页: 栈也在按需分页的堆区, 若第一次使用某页时恰好在
+     * 中断/函数调用压栈, CPU 压异常帧会再次落到未映射页 → #DF → triple fault。
+     * 这里在主线程的启动栈上完成, 那几条 #PF 由 vm.c 的处理器补页。
+     */
+    for (size_t off = 0; off < THREAD_STACK_SIZE; off += 4096) {
+        ((volatile uint8_t *)base)[off] = 0;
+    }
+
+    /*
+     * 初始帧(从高地址往低):
+     *   top-8   trampoline    ← context_switch 的 ret 目标
+     *   top-16  0             ← rbp
+     *   top-24  0             ← rbx
+     *   top-32  0             ← r12
+     *   top-40  0             ← r13
+     *   top-48  0             ← r14
+     *   top-56  0             ← r15; 初始 t->rsp = top - 56
+     * context_switch 恢复时按 r15→rbp 反序弹出, 最后 ret 到 trampoline。
+     */
+    uint64_t *sp = (uint64_t *)top;
+    sp[-1] = (uint64_t)(uintptr_t)thread_entry_trampoline;
+    sp[-2] = 0;
+    sp[-3] = 0;
+    sp[-4] = 0;
+    sp[-5] = 0;
+    sp[-6] = 0;
+    sp[-7] = 0;
+
+    thread_t *t = &threads[slot];
+    t->rsp = (uint64_t)(uintptr_t)&sp[-7];
+    t->stack_base = base;
+    t->stack_size = THREAD_STACK_SIZE;
+    t->fn = fn;
+    t->name = name;
+    t->state = THREAD_RUNNABLE;
+    t->id = slot;
+
+    return (int)slot;
+}
+
+void thread_yield(void) {
+    /*
+     * 只允许线程上下文、IF=1 时调用。
+     * 切到别的线程后, 这里的 sti 要等本线程被切回来才执行 —— 这正是想要的:
+     * 新线程由 trampoline 的 sti 开中断, 老线程恢复时由这里开中断。
+     */
+    __asm__ volatile ("cli" ::: "memory");
+    need_resched = 1;
+    sched_preempt();
+    __asm__ volatile ("sti" ::: "memory");
+}
+
+void sched_preempt(void) {
+    if (!need_resched) {
+        return;
+    }
+    need_resched = 0;
+
+    thread_t *next = pick_next();
+    if (next == current) {
+        return;
+    }
+
+    /* 必须先留旧指针: context_switch 要把旧栈存进 prev->rsp。 */
+    thread_t *prev = current;
+
+    if (prev->state == THREAD_RUNNING) {
+        prev->state = THREAD_RUNNABLE;
+    }
+    next->state = THREAD_RUNNING;
+    current = next;
+    switches++;
+
+    /*
+     * 返回时 current 已经是切回来的线程(由切回它的那次 sched_preempt 设置)。
+     * 调用点保证 IF=0: 抢占路径由中断门清 IF, 协作路径由 thread_yield 的 cli。
+     */
+    context_switch(&prev->rsp, next->rsp);
+}
+
+void sched_tick(void) {
+    /* 本任务还没有调用者; Task 3 让 timer_irq 调它。 */
+    need_resched = 1;
+}
+
+void thread_exit(void) {
+    if (current->id == 0) {
+        vga_printf("M9: main thread exit\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
+    }
+
+    /*
+     * 先 cli 再标 DEAD: 顺序反了会给 tick 一个窗口,
+     * 让它从已经死掉的线程切走。
+     */
+    __asm__ volatile ("cli" ::: "memory");
+    current->state = THREAD_DEAD;
+    need_resched = 1;
+    sched_preempt();
+
+    /* 死线程不会再被选中; 万一回来了, 停机兜底。 */
+    for (;;) {
+        __asm__ volatile ("cli; hlt");
+    }
+}
+
+void thread_entry(void) {
+    current->fn();
+    thread_exit();
+}
+
+uint64_t sched_switches(void) {
+    return switches;
+}
+
+static void coop_fn(void) {
+    for (int i = 0; i < 3; i++) {
+        coop_count++;
+        thread_yield();
+    }
+    coop_done = 1;
+    thread_exit();
+}
+
+int sched_self_test(void) {
+    /* 在创建之前记 sw0: Task 3 的 tick 可能在 thread_create 返回前就抢先跑完 coop。 */
+    uint64_t sw0 = sched_switches();
+
+    int id = thread_create("coop", coop_fn);
+    if (id < 0) {
+        vga_printf("M9/SCHED: FAIL create\n");
+        return -1;
+    }
+
+    for (uint64_t i = 0; i < 100000; i++) {
+        if (coop_done) {
+            break;
+        }
+        thread_yield();
+    }
+
+    uint64_t sw = sched_switches() - sw0;
+
+    if (coop_done == 1 && coop_count == 3 && sw >= 6) {
+        vga_printf("M9/SCHED: coop count=3 switches=%lu PASS\n",
+                   (unsigned long)sw);
+        return 0;
+    }
+
+    vga_printf("M9/SCHED: coop FAIL count=%lu switches=%lu\n",
+               (unsigned long)coop_count, (unsigned long)sw);
+    return -1;
+}

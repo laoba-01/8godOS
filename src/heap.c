@@ -1,6 +1,8 @@
 /*
  * 来源声明 —— 详见 docs/AI-使用记录.md
  *   AI 生成: M8 Task 6 (2026-11-07) first-fit + 切分 + 合并 + 自检。
+ *            M9 Task 2 (2026-11-21) 自检末尾 kfree(fill)/kfree(d) —— 否则 M8 自检
+ *            会把 16MB 堆占满, 后续 thread_create 的 kmalloc 必然失败。
  *
  * 本文件是堆层, 只回答一个问题: 一块虚拟区怎么切成字节块?
  *   - 物理页由 Task 5 的 #PF 处理器在第一次写时补上, 这里不碰 pmm;
@@ -178,6 +180,8 @@ static int write_read_pattern(volatile uint8_t *p, size_t len, uint8_t seed) {
 
 int heap_self_test(void) {
     int ok = 1;
+    void *fill = 0;
+    void *d = 0;
 
     void *a = kmalloc(16);
     void *b = kmalloc(200);
@@ -261,7 +265,7 @@ int heap_self_test(void) {
      */
     if (ok) {
         size_t free_total = heap_free_bytes();
-        void *fill = kmalloc(free_total);
+        fill = kmalloc(free_total);
         if (fill == 0 || heap_free_bytes() != 0) {
             vga_printf("M8/HEAP: FAIL fill (asked=0x%lx left=0x%lx)\n",
                        (unsigned long)free_total,
@@ -274,7 +278,7 @@ int heap_self_test(void) {
         kfree(b);
         kfree(a);
         size_t free_after = heap_free_bytes();
-        void *d = kmalloc(224);
+        d = kmalloc(224);
         if (d == 0) {
             vga_printf("M8/HEAP: FAIL coalesce (free=0x%lx)\n",
                        (unsigned long)free_after);
@@ -284,6 +288,15 @@ int heap_self_test(void) {
                        (unsigned long)free_after);
         }
     }
+
+    /*
+     * M9: 自检结束后释放占满堆尾部的 fill 与 d。
+     * 否则 16MB 堆被自检用光, 后续 thread_create 的 kmalloc 必然返回 NULL。
+     * 释放放在合并测试之后: 提前释放会让 first-fit 直接从尾部大块满足 d,
+     * 合并测试又会假通过。
+     */
+    kfree(fill);
+    kfree(d);
 
     return ok ? 0 : -1;
 }

@@ -35,6 +35,7 @@
 #include "pic.h"
 #include "keyboard.h"
 #include "timer.h"
+#include "sched.h"
 
 /*
  * M6 用例开关。一次运行只能验一条:
@@ -109,6 +110,12 @@ void kmain(uint64_t mb_info) {
         }
     }
 
+    /*
+     * M9: 调度器必须在 timer_init 之前初始化 —— 任何 IRQ0 到来之前,
+     * 线程 0(main) 必须已经存在; 线程栈要从 heap_init 之后的 kmalloc 分配。
+     */
+    sched_init();
+
     pic_init();
 
     /*
@@ -154,6 +161,17 @@ void kmain(uint64_t mb_info) {
      */
     if (timer_self_test() != 0) {
         vga_printf("M9/PIT: self-test failed, halt\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
+    }
+
+    /*
+     * M9 调度器自检必须在 timer_self_test 之后: 后者留下的 IF=1 是
+     * thread_yield 的前提; 而 M8 自检仍在 IF=0 下跑, 不受 tick 打断。
+     */
+    if (sched_self_test() != 0) {
+        vga_printf("M9/SCHED: self-test failed, halt\n");
         for (;;) {
             __asm__ volatile ("cli; hlt");
         }

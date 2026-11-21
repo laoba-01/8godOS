@@ -398,6 +398,8 @@ typedef struct {
 7. 返回 `id`。
    - 栈块不回收;`THREAD_STACK_ALLOC - THREAD_STACK_SIZE` 的对齐余量也不回收。M9 允许泄漏。
 
+> **订正(2026-11-21 实测)**:M8 的 `heap_self_test()` 末尾用 `fill = kmalloc(free_total)` 占满堆尾部且不释放,16MB 堆在 M8 自检后可用空间为 0 —— `thread_create()` 的 `kmalloc(0x5000)` 必然失败,症状是 `M9/SCHED: FAIL create`。Task 2 已在该自检末尾、合并测试**之后**补 `kfree(fill)` / `kfree(d)`。释放不能提前:提前释放会让 first-fit 直接从尾部大块满足 `d`,合并测试再次假通过。
+
 - [ ] **Step 3: 实现调度核心与 `switch.asm`**
 
 `sched_init()`:

@@ -15,6 +15,7 @@
 | M6 | IDT 与 CPU 异常处理 | ✅ 完成 |
 | M7 | 外部中断(PIC + 键盘) | ✅ 完成 |
 | M8 | 内存管理(物理 + 虚拟 + 按需分页 + 堆) | ✅ 完成 |
+| M9 | 定时器与抢占式内核线程(PIT 100Hz + round-robin) | ✅ 完成 |
 
 详细技术方案与路线图见 [`计划书.md`](计划书.md)。
 
@@ -106,8 +107,14 @@ qemu-system-x86_64 -cdrom build/os.iso
 │   ├── mb2.c / mb2.h # multiboot2 tag 遍历 + memory map 解析(M8)
 │   ├── pmm.c / pmm.h # 位图帧分配器 + 恒等映射扩展(M8)
 │   ├── vm.c / vm.h   # 四级页表、map/unmap、地址空间、#PF(M8)
-│   └── heap.c /      # kmalloc/kfree(first-fit + 切分 + 合并)(M8)
-│       heap.h
+│   ├── heap.c /      # kmalloc/kfree(first-fit + 切分 + 合并)(M8)
+│   │   heap.h
+│   ├── pit.c / pit.h # 8254 通道 0 编程, 100Hz(M9)
+│   ├── timer.c /     # IRQ0 handler + tick + 自检(M9)
+│   │   timer.h
+│   ├── sched.c /     # 线程表、round-robin、thread_*(M9)
+│   │   sched.h
+│   └── switch.asm    # context_switch + thread_entry_trampoline(M9)
 ├── tools/
 │   └── decode_vga.py # 显存 dump 解码器(取证用, 故意放在 build/ 之外)
 ├── grub/

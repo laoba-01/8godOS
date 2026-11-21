@@ -17,6 +17,7 @@
 - `make` 必须**零警告**通过（`-Wall -Wextra`）；`ld` 仍是 M5 那两条，**不新增**。
 - **运行期初始化顺序不可颠倒**：IDT 装门（含 `32~47`）→ PIC 重映射 → 解屏蔽 → `sti`。理由见 Task 4 Step 1。
 - **只解屏蔽 IRQ1**（IRQ0 留给后续定时器里程碑）；IMR 期望 `0xFD`。
+  > **订正(2026-11-21, M9 Task 5)**:`0xFD` 是 M7 当时（只开 IRQ1）的值。M9 解屏蔽 IRQ0 后，运行时 IMR 期望变为 **`0xFC`**（IRQ0+IRQ1）。本文其余 `0xFD` 处按 M7 当时状态理解。
 - 中断处理器（IRQ1）里**只做四件事**：读 `0x60` → 转 ASCII → 入环形缓冲 → 发 EOI。**不在中断里碰 `vga_*`**。
 - 错误码两类、栈帧契约、`_Static_assert`、20 qword 对齐性质 —— **M6 建立的规矩原样继承**，本里程碑不新增寄存器、不改 `regs_t` 字段。
 - 取证一律 `sendkey` / `memsave 0xb8000 4000` + `python3 tools/decode_vga.py` / `-d int`，**不新增取证脚本**。
@@ -309,6 +310,8 @@ python3 tools/decode_vga.py build/m7_t4.bin
 
 Expected: `IMR=0xFD`（`1111_1101` —— 只有 IRQ1 解屏蔽）。
 
+> **订正(2026-11-21, M9 Task 5)**:M9 解屏蔽 IRQ0 后，同一读法得到的 IMR 应为 `0xFC`；本 Step 的 `0xFD` 仅适用于 M7 当时。
+
 - [ ] **Step 6: 验收 B —— `sendkey h` 真的能到 guest，且走的是向量 `0x21`（证据阶梯 0）**
 
 ```bash
@@ -499,7 +502,7 @@ git commit -m "docs: 里程碑更新到 M7 (外部中断 PIC + 键盘完成)"
 |---|---|
 | 第 0 步补 `_start64` 清 `.bss` | Task 1 |
 | PIC 重映射 `0x20~0x2F` | Task 4 |
-| **只解屏蔽 IRQ1（IMR=0xFD）** | Task 4 Step 5 |
+| **只解屏蔽 IRQ1（IMR=0xFD；M9 起为 0xFC）** | Task 4 Step 5 |
 | IDT `32~47` 填门（不破坏 `32~255` 清零） | Task 2 Step 2 |
 | `isr_handler` 加 `≥32` 分发分支、`<32` 仍 panic | Task 2 Step 4、Step 6 |
 | 键盘 `0x60` → 转换 → 环形缓冲 | Task 5 |

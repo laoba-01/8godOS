@@ -73,9 +73,9 @@
 | `src/irq.h` | **AI 生成** | M7（10-12）：`isr_reg_t` 与 `irq_dispatch` 原型。原档位 ⚪。 |
 | `Makefile` | **混合** | M1/M4 由队员编写；09-14、09-15、09-17、10-12、10-20 由 AI 增改构建规则；M8（11-01~11-07）由 AI 增加 `mb2.o`/`pmm.o`/`vm.o`/`heap.o` 及依赖；M9 Task 1（11-21）由 AI 增加 `pit.o`/`timer.o` 及依赖；M9 Task 2 由 AI 增加 `sched.o`/`switch.o` 及依赖；M9 Task 3 由 AI 给 `irq.o`/`timer.o` 补 `sched.h` 依赖。 |
 | `tools/decode_vga.py` | **AI 生成** | 原版 09-15 由 AI 写入 `build/`（已随 `make clean` 丢失）；09-17 由 AI 重建并迁至 `tools/`。 |
-| `计划书.md` | **AI 生成 + 队员修订** | 2026-09-06 由 AI 起草（该会话首条请求即「帮我拟草一份计划书」）；此后各里程碑由 AI 逐次更新，队员审阅。 |
-| `README.md` | **AI 生成 + 队员修订** | 09-08 由 AI 写入，其后多次由 AI 更新。 |
-| `docs/superpowers/plans/*.md` | **AI 生成** | 实施计划，由 AI 编写。 |
+| `计划书.md` | **AI 生成 + 队员修订** | 2026-09-06 由 AI 起草（该会话首条请求即「帮我拟草一份计划书」）；此后各里程碑由 AI 逐次更新，队员审阅。M9 Task 5（11-21）：回填 §M9、进度改 M0~M9、订正 M7 的 IMR 期望。 |
+| `README.md` | **AI 生成 + 队员修订** | 09-08 由 AI 写入，其后多次由 AI 更新。M9 Task 5（11-21）：进度表加 M9、目录结构补 M9 源文件。 |
+| `docs/superpowers/plans/*.md` | **AI 生成** | 实施计划，由 AI 编写；M9 Task 5（11-21）订正 M7 计划的 IMR 期望（M9 起 `0xFC`）。 |
 | `docs/学习笔记/M0-M6-知识总结(AI参考版).md` | **AI 生成** | 2026-09-19 由 AI 生成（依据 09-18 会话的知识梳理，按 `src/` 实际代码逐条核对行号后扩写）。**这是参考版，与队员亲手写的「串联笔记」是两份东西**，不混同。 |
 | `grub/grub.cfg` | **队员手写** | M1 编写，AI 未改动。 |
 
@@ -555,6 +555,7 @@ C:\Users\<用户>\.claude\projects\D--8GodOS\*.jsonl
 | 2026-11-21 | 本次会话 | **M9 Task 2（🔴：`sched.c` 线程表/选线程/切换、`switch.asm` 压栈换栈、协作线程自检）** | 队员「接着来」→ AI 全写、代跑验收。TDD：先看 `M9/SCHED: FAIL create`；**发现 M8 `heap_self_test` 末尾 `fill` 未释放、堆被占满**，修复后 `M9/SCHED: coop count=3 switches=8 PASS`。负对照（`t->rsp = top`）实测屏幕停在 `M9/PIT` 后、无 `coop PASS`；栈对齐检查（`test rsp,15`）未触发；还原后复验 PASS。`make` 零 gcc 警告，`ld` 仍 M5 两条 |
 | 2026-11-21 | 本次会话 | **M9 Task 3（🔴：`timer.c` 接 `sched_tick`、`irq.c` 的 EOI→`sched_preempt`、抢占自检）** | 队员「可以」→ AI 全写、代跑验收。TDD：先看 `preempt A=0 B=0 switches=0 FAIL`，再接抢占路径，实测 `preempt A≈2.4e7 B≈2.5e7 switches=30 PASS`。EOI 负对照（先切栈后 EOI）实测屏幕停在 `coop PASS`、无 `preempt PASS`；还原复验 PASS。**`-d int` 抓到真实竞态**：`v=08=1`、`v=20=22`，根因是编译器把 `state=RUNNABLE` 排到预 fault 之前；用 `irq_save`/`irq_restore` + 发布屏障修复，8 次运行 `v=08=0`（`v=20` 约 880/10s） |
 | 2026-11-21 | 本次会话 | **M9 Task 4（🔴：`thread_exit`/主线程恢复、全量回归）** | 队员「可以」→ AI 全写、代跑验收。主线程恢复自检实测 `M9/SCHED: main resumed PASS`；负对照（`pick_next` 不跳过 DEAD）第一次未触发，补一次显式 `thread_yield()` 后按预期停在 `M9/PIT`、无 `coop PASS`；还原复验 PASS。键盘 `sendkey h` → 屏幕出 `h`、无 `unhandled IRQ`；M8 全 PASS；`M6_CASE=1` → `#DE`、`M6_CASE=4` → `#PF cr2=0x40000000`，均恢复 0；`-m 256` free=65218、`-m 512` free=130754（`total` 均 262144，1GB 封顶）。`make` 零 gcc 警告，`ld` 仍 M5 两条 |
+| 2026-11-21 | 本次会话 | **M9 Task 5（收尾：最终回归 + 文档回填）** | AI 重跑最终 256MB 屏幕（含 `sendkey h`）与 `-d int`：M8/M9 全 PASS、键盘出 `h`、`v=20` 888 次/10s、`v=08=0`；`make -B` 零 gcc 警告、`ld` 仅 M5 两条。回填 `计划书.md` §M9（范围/常量/硬规则/负对照/不做/缺口）、`README.md` 进度与目录、本文件逐文件表；订正 M7 计划的 IMR 期望（M9 起 `0xFC`）。按 2026-11-01 约定，不写 `M9-串联.md`、不做「埋错找 bug」收尾 |
 
 **M7 分工表（2026-09-21 定）**：
 

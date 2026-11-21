@@ -65,7 +65,7 @@
 | `src/pmm.c` / `pmm.h` | **AI 生成** | M8 Task 1（11-01）：multiboot2 信息结构映射 + 解析；Task 2（11-02）：位图帧分配器 + 恒等映射扩展 + 自检。 |
 | `src/vm.c` / `vm.h` | **AI 生成** | M8 Task 3（11-07）：四级遍历器、`vm_map`/`vm_unmap`；Task 4：`vm_create_space` + CR3 切换；Task 5：`#PF` 恢复 + 按需分页。 |
 | `src/heap.c` / `heap.h` | **AI 生成** | M8 Task 6（11-07）：堆块布局、`kmalloc`/`kfree`、切分/合并、自检。M9 Task 2（11-21）：自检末尾 `kfree(fill)`/`kfree(d)`，避免自检把堆占满导致线程栈分配失败。 |
-| `src/sched.c` / `sched.h` | **AI 生成** | M9 Task 2（2026-11-21）：线程表、`thread_create`/`thread_yield`/`thread_exit`、`pick_next`、`sched_preempt`、协作自检。原档位 🔴，效率出口。M9 Task 3：抢占自检（A/B 自旋）+ `thread_create` 的 `irq_save`/`irq_restore` 临界区（修 #DF 竞态）。 |
+| `src/sched.c` / `sched.h` | **AI 生成** | M9 Task 2（2026-11-21）：线程表、`thread_create`/`thread_yield`/`thread_exit`、`pick_next`、`sched_preempt`、协作自检。原档位 🔴，效率出口。M9 Task 3：抢占自检（A/B 自旋）+ `thread_create` 的 `irq_save`/`irq_restore` 临界区（修 #DF 竞态）。M9 Task 4：`main resumed` 自检 + coop 退出后额外 `thread_yield()`（验证 `pick_next` 跳过 DEAD）。 |
 | `src/switch.asm` | **AI 生成** | M9 Task 2（11-21）：`context_switch` 保存/恢复 6 个 callee-saved 寄存器；`thread_entry_trampoline`。原档位 🔴，效率出口。 |
 | `src/pit.c` / `pit.h` | **AI 生成** | M9 Task 1（2026-11-21）：8254 通道 0 编程（`0x43`/`0x40`、分频 11932、方式 3）。原档位 🔴，队员「做吧」走效率出口。 |
 | `src/timer.c` / `timer.h` | **AI 生成** | M9 Task 1（11-21）：IRQ0 handler、tick 计数、`timer_init`/`timer_ticks`/`timer_self_test`。原档位 🔴，效率出口。M9 Task 3：`timer_irq` 调 `sched_tick()`。 |
@@ -376,6 +376,7 @@
 | 9 | 计划 M9 Task 1 Step 2 写「`sleep 10` 后取屏」，但 RED 的超时循环是 1 亿次 `pause`；QEMU TCG 实测约 30~45 秒才退出 | AI（计划） | 首次 RED 取证屏幕停在 `M8/HEAP: coalesce` 之后无输出，误以为自检挂死；延长到 `sleep 45` 后看到 `M9/PIT: FAIL ticks=0` | 计划 Step 2 加订正注记：RED 取证用 `sleep 45`；GREEN 因 tick 达 20 即提前退出，`sleep 15` 足够 |
 | 10 | **M8 的 `heap_self_test()` 末尾用 `fill = kmalloc(free_total)` 占满堆尾部后未释放**，16MB 堆在自检后可用空间为 0；M9 `thread_create` 的 `kmalloc(0x5000)` 必然失败 | AI（M8 Task 6 的计划/实现） | M9 Task 2 GREEN 首跑打印 `M9/SCHED: FAIL create`；读 `heap.c` 发现 `fill` 在测试结束前从未 `kfree` | 在合并测试之后 `kfree(fill)`/`kfree(d)`；释放不能提前（提前释放会让 first-fit 直接从尾部满足 `d`，合并测试再次假通过）。复验 `coalesce PASS (free=0xf0)` 且 `coop PASS` |
 | 11 | **`thread_create()` 的发布顺序被编译器重排**：`t->state = RUNNABLE` 被插到 4 个栈页预 fault 中间；定时器恰好在这个窗口抢占，`pick_next` 选中新线程，`context_switch` 在未映射的栈页上 `pop` → `#PF` → `#DF` → triple fault | AI（M9 Task 3 实现） | Task 3 Step 5 的 `-d int` 日志：`v=20` 只有 22 次、`v=08=1`；异常现场 `RIP=0x103cf0`（`context_switch` 的 `pop`）、`CR2=RSP=0xffff80000001cfc8`（新线程初始帧 `top-56`），反汇编显示 `state=RUNNABLE` 的存储排在 `movb $0,0x1000(%rax)` 之前 | `thread_create` 全程 `irq_save`/`irq_restore`（保存/恢复 IF），并在 `state=RUNNABLE` 前加编译器 `memory` 屏障。修复后 8 次 `-d int` 运行 `v=08=0`，`v=20` 约 880 次/10s |
+| 12 | 计划 Task 4 的负对照 A 假设「coop 退出后主线程还会 `thread_yield()`」，但 `thread_exit()` 的 `sched_preempt()` 会直接把控制权交回 main，main 随即 `break`，DEAD 线程永远轮不到 | AI（计划 Task 4） | 第一次按计划做负对照（`pick_next` 改成 `state != UNUSED`）仍打印 `coop PASS`，说明没测到 DEAD 跳过 | 在 coop 等待循环后补一次显式 `thread_yield()`；负对照随即按预期停在 `M9/PIT`、无 `coop PASS`。该 yield 保留在正式自检里 |
 
 **第 8 条是 AI 造成实际损失的记录**，按赛规「AI 生成内容是否存在错误、如何发现修正验证」如实登记，不作隐瞒。
 
@@ -553,6 +554,7 @@ C:\Users\<用户>\.claude\projects\D--8GodOS\*.jsonl
 | 2026-11-21 | 本次会话 | **M9 Task 1（🔴：`pit.c` 的 8254 编程、`timer.c` 的 IRQ0 handler/tick/自检）** | 队员「做吧」→ AI 全写、代跑验收。TDD：先看 `M9/PIT: FAIL ticks=0` 后停机，再实现分频与 `ticks++`，实测 `M9/PIT: hz=100 ticks=21 PASS`；IMR `0xfc`；`-d int` 中 `v=20` 1391 次、`v=08` 0 次；负对照（改为 `pic_mask(0)`）实测 `FAIL ticks=0` 后停机，还原复验 PASS |
 | 2026-11-21 | 本次会话 | **M9 Task 2（🔴：`sched.c` 线程表/选线程/切换、`switch.asm` 压栈换栈、协作线程自检）** | 队员「接着来」→ AI 全写、代跑验收。TDD：先看 `M9/SCHED: FAIL create`；**发现 M8 `heap_self_test` 末尾 `fill` 未释放、堆被占满**，修复后 `M9/SCHED: coop count=3 switches=8 PASS`。负对照（`t->rsp = top`）实测屏幕停在 `M9/PIT` 后、无 `coop PASS`；栈对齐检查（`test rsp,15`）未触发；还原后复验 PASS。`make` 零 gcc 警告，`ld` 仍 M5 两条 |
 | 2026-11-21 | 本次会话 | **M9 Task 3（🔴：`timer.c` 接 `sched_tick`、`irq.c` 的 EOI→`sched_preempt`、抢占自检）** | 队员「可以」→ AI 全写、代跑验收。TDD：先看 `preempt A=0 B=0 switches=0 FAIL`，再接抢占路径，实测 `preempt A≈2.4e7 B≈2.5e7 switches=30 PASS`。EOI 负对照（先切栈后 EOI）实测屏幕停在 `coop PASS`、无 `preempt PASS`；还原复验 PASS。**`-d int` 抓到真实竞态**：`v=08=1`、`v=20=22`，根因是编译器把 `state=RUNNABLE` 排到预 fault 之前；用 `irq_save`/`irq_restore` + 发布屏障修复，8 次运行 `v=08=0`（`v=20` 约 880/10s） |
+| 2026-11-21 | 本次会话 | **M9 Task 4（🔴：`thread_exit`/主线程恢复、全量回归）** | 队员「可以」→ AI 全写、代跑验收。主线程恢复自检实测 `M9/SCHED: main resumed PASS`；负对照（`pick_next` 不跳过 DEAD）第一次未触发，补一次显式 `thread_yield()` 后按预期停在 `M9/PIT`、无 `coop PASS`；还原复验 PASS。键盘 `sendkey h` → 屏幕出 `h`、无 `unhandled IRQ`；M8 全 PASS；`M6_CASE=1` → `#DE`、`M6_CASE=4` → `#PF cr2=0x40000000`，均恢复 0；`-m 256` free=65218、`-m 512` free=130754（`total` 均 262144，1GB 封顶）。`make` 零 gcc 警告，`ld` 仍 M5 两条 |
 
 **M7 分工表（2026-09-21 定）**：
 

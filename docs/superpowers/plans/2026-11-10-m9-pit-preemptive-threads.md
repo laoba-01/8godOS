@@ -531,6 +531,8 @@ sched_preempt();              /* 后切栈 */
 - 不要在 `sched_preempt()` 里加 `sti`;不要在 `timer_irq()` 里切栈。
 - `irq.c` 增加 `#include "sched.h"`。
 
+> **订正(2026-11-21 实测)**:接上抢占后 `thread_create()` 必须做成 IF=0 的临界区。编译器会把 `t->state = THREAD_RUNNABLE`(非 volatile)排到 4 个栈页的预 fault 之间;定时器若在这个窗口抢占,`pick_next` 会选中新线程,而它的初始帧 `top-56` 所在页还没映射 → `context_switch` 的 `pop` 触发 `#PF`,异常帧又落在同一页 → `#DF` → triple fault。修法:`thread_create` 全程 `irq_save`/`irq_restore`(保存/恢复 IF),并在 `state=RUNNABLE` 前加 `__asm__ volatile ("" ::: "memory")` 发布屏障。Step 5 的 `-d int` 正是靠 `v=08` 抓到这次竞态;修复后需跑多轮确认 `v=08=0`。
+
 - [ ] **Step 3: 跑 GREEN(抢占)**
 
 ```bash

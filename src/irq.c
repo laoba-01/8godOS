@@ -9,12 +9,14 @@
  *             M7_CASE=2 → unhandled IRQ 2 后内核继续运行。
  *   AI 生成: 2026-10-20 (M7 Task 4) 在 handler 之后补 pic_send_eoi() 调用 ——
  *            原 Task 3 注释已写明"EOI 等 Task 4 引入 pic.c 后由 pic_send_eoi 发"。
+ *            2026-11-21 (M9 Task 3) 在 pic_send_eoi() 之后补 sched_preempt()。
  *   交接提问检验: 2026-10-20 队员表示概念未掌握, 改为 AI 系统讲解;
  *             检验本身未作答(见 docs/AI-使用记录.md 当日记录)。
  */
 
 #include "irq.h"
 #include "pic.h"
+#include "sched.h"
 #include "vga.h"
 
 /*
@@ -59,4 +61,12 @@ void irq_dispatch(regs_t *r) {
        软件 int(如 int $0x21)不经过 8259A, 这里发 EOI 无害 ——
        非特定 EOI 只会清"当前在服务的最高优先级位", 没有在服务的就什么都不做。 */
     pic_send_eoi((uint8_t)irq);
+
+    /*
+     * M9 Task 3: EOI 之后才允许切栈。
+     * 若先 sched_preempt() 再发 EOI: 切走后新线程恢复的是它自己的上下文,
+     * 不会替旧线程补发 EOI —— PIC 的 ISR 位一直亮着, IRQ0 从此不再进来。
+     * 调用时 IF=0(中断门已清), sched_preempt 内部不加 sti。
+     */
+    sched_preempt();
 }

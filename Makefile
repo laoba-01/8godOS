@@ -6,7 +6,8 @@
 #            2026-11-07(M8 Task 3 的 vm.o 规则与链接项; Task 5 的 idt.o/vm.o 依赖;
 #            Task 6 的 heap.o 规则与链接项)、
 #            2026-11-21(M9 Task 1 的 pit.o / timer.o 规则与链接项;
-#            Task 2 的 sched.o / switch.o 规则与链接项)。
+#            Task 2 的 sched.o / switch.o 规则与链接项;
+#            Task 3 的 irq.o / timer.o 对 sched.h 依赖)。
 
 AS := nasm
 CC := gcc
@@ -47,7 +48,7 @@ $(BUILD_DIR)/isr.o: src/isr.asm | $(BUILD_DIR)
 $(BUILD_DIR)/idt.o: src/idt.c src/idt.h src/irq.h src/vga.h src/vm.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/irq.o: src/irq.c src/irq.h src/idt.h src/pic.h src/vga.h | $(BUILD_DIR)
+$(BUILD_DIR)/irq.o: src/irq.c src/irq.h src/idt.h src/pic.h src/sched.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/pic.o: src/pic.c src/pic.h src/io.h | $(BUILD_DIR)
@@ -71,10 +72,10 @@ $(BUILD_DIR)/heap.o: src/heap.c src/heap.h src/vm.h src/vga.h | $(BUILD_DIR)
 $(BUILD_DIR)/pit.o: src/pit.c src/pit.h src/io.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/timer.o: src/timer.c src/timer.h src/pit.h src/irq.h src/pic.h src/vga.h | $(BUILD_DIR)
+$(BUILD_DIR)/timer.o: src/timer.c src/timer.h src/pit.h src/irq.h src/pic.h src/sched.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/sched.o: src/sched.c src/sched.h src/heap.h src/vga.h | $(BUILD_DIR)
+$(BUILD_DIR)/sched.o: src/sched.c src/sched.h src/heap.h src/timer.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/switch.o: src/switch.asm | $(BUILD_DIR)

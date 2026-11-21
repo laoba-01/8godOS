@@ -2,6 +2,8 @@
  * 来源声明 —— 详见 docs/AI-使用记录.md
  *   AI 生成: 2026-11-21, M9 Task 2。原档位 🔴(线程表/选线程/切换策略承载 M9 概念);
  *            队员「接着来」走效率出口, 由 AI 代写并代跑验收。
+ *            2026-11-21, M9 Task 3: 抢占自检(A/B 自旋) + thread_create 的
+ *            irq_save/irq_restore 临界区(修复编译期重排引发的 #DF 竞态)。
  *
  * 本文件只回答一个问题: 现在该跑哪个线程?
  *   - 它不懂硬件节拍(那是 timer.c/pit.c);
@@ -10,6 +12,7 @@
  */
 #include "sched.h"
 #include "heap.h"
+#include "timer.h"
 #include "vga.h"
 
 static thread_t threads[SCHED_MAX_THREADS];
@@ -22,6 +25,28 @@ static uint64_t switches;
 
 static volatile uint64_t coop_count;
 static volatile int coop_done;
+
+static volatile uint64_t spin_a;
+static volatile uint64_t spin_b;
+static volatile int sched_stop;
+static volatile int a_done;
+static volatile int b_done;
+
+/*
+ * 保存并关闭中断。thread_create 期间必须原子:
+ * 若定时器在"预 fault 完成/字段填好/state 置 RUNNABLE"之间抢占,
+ * pick_next 可能看到一个栈页还没映射的新线程 → 新线程第一次 pop 就 #PF,
+ * 异常帧又落在同一个未映射栈 → #DF → triple fault。
+ */
+static inline uint64_t irq_save(void) {
+    uint64_t flags;
+    __asm__ volatile ("pushfq; pop %0; cli" : "=r"(flags) :: "memory");
+    return flags;
+}
+
+static inline void irq_restore(uint64_t flags) {
+    __asm__ volatile ("push %0; popfq" :: "r"(flags) : "memory");
+}
 
 void sched_init(void) {
     for (size_t i = 0; i < SCHED_MAX_THREADS; i++) {
@@ -61,6 +86,8 @@ static thread_t *pick_next(void) {
 }
 
 int thread_create(const char *name, void (*fn)(void)) {
+    uint64_t flags = irq_save();
+
     size_t slot = 0;
     for (size_t i = 1; i < SCHED_MAX_THREADS; i++) {
         if (threads[i].state == THREAD_UNUSED) {
@@ -69,11 +96,13 @@ int thread_create(const char *name, void (*fn)(void)) {
         }
     }
     if (slot == 0) {
+        irq_restore(flags);
         return -1;
     }
 
     uint8_t *raw = (uint8_t *)kmalloc(THREAD_STACK_ALLOC);
     if (raw == NULL) {
+        irq_restore(flags);
         return -1;
     }
 
@@ -119,9 +148,16 @@ int thread_create(const char *name, void (*fn)(void)) {
     t->stack_size = THREAD_STACK_SIZE;
     t->fn = fn;
     t->name = name;
-    t->state = THREAD_RUNNABLE;
     t->id = slot;
 
+    /*
+     * release 屏障: 保证调度器看到 state == RUNNABLE 时,
+     * rsp/栈页/fn 等字段都已经写好。单核 + IF=0 已经足够, 这道屏障是给编译器的。
+     */
+    __asm__ volatile ("" ::: "memory");
+    t->state = THREAD_RUNNABLE;
+
+    irq_restore(flags);
     return (int)slot;
 }
 
@@ -211,6 +247,22 @@ static void coop_fn(void) {
     thread_exit();
 }
 
+static void spin_a_fn(void) {
+    while (!sched_stop) {
+        spin_a++;
+    }
+    a_done = 1;
+    thread_exit();
+}
+
+static void spin_b_fn(void) {
+    while (!sched_stop) {
+        spin_b++;
+    }
+    b_done = 1;
+    thread_exit();
+}
+
 int sched_self_test(void) {
     /* 在创建之前记 sw0: Task 3 的 tick 可能在 thread_create 返回前就抢先跑完 coop。 */
     uint64_t sw0 = sched_switches();
@@ -233,10 +285,68 @@ int sched_self_test(void) {
     if (coop_done == 1 && coop_count == 3 && sw >= 6) {
         vga_printf("M9/SCHED: coop count=3 switches=%lu PASS\n",
                    (unsigned long)sw);
+    } else {
+        vga_printf("M9/SCHED: coop FAIL count=%lu switches=%lu\n",
+                   (unsigned long)coop_count, (unsigned long)sw);
+        return -1;
+    }
+
+    /*
+     * 抢占部分: A/B 只自旋, 谁也不让出; 只有 IRQ0 的 sched_tick/sched_preempt
+     * 能把它们轮转起来。RED 阶段(还没接抢占路径)期望 A=B=0, 主线程仍能打印 FAIL。
+     */
+    spin_a = 0;
+    spin_b = 0;
+    sched_stop = 0;
+    a_done = 0;
+    b_done = 0;
+
+    uint64_t psw0 = sched_switches();
+
+    int ida = thread_create("spinA", spin_a_fn);
+    int idb = thread_create("spinB", spin_b_fn);
+    if (ida < 0 || idb < 0) {
+        vga_printf("M9/SCHED: preempt FAIL create\n");
+        return -1;
+    }
+
+    uint64_t t0 = timer_ticks();
+    for (uint64_t i = 0; i < 100000000ULL; i++) {
+        __asm__ volatile ("pause");
+        if (timer_ticks() - t0 >= 25) {
+            break;
+        }
+    }
+    if (timer_ticks() - t0 < 25) {
+        vga_printf("M9/SCHED: preempt FAIL ticks=%lu\n",
+                   (unsigned long)(timer_ticks() - t0));
+        return -1;
+    }
+
+    sched_stop = 1;
+
+    uint64_t t1 = timer_ticks();
+    for (uint64_t i = 0; i < 100000000ULL; i++) {
+        if (a_done && b_done) {
+            break;
+        }
+        if (timer_ticks() - t1 >= 25) {
+            break;
+        }
+        __asm__ volatile ("pause");
+    }
+
+    uint64_t psw = sched_switches() - psw0;
+
+    if (spin_a > 0 && spin_b > 0 && psw >= 20) {
+        vga_printf("M9/SCHED: preempt A=%lu B=%lu switches=%lu PASS\n",
+                   (unsigned long)spin_a, (unsigned long)spin_b,
+                   (unsigned long)psw);
         return 0;
     }
 
-    vga_printf("M9/SCHED: coop FAIL count=%lu switches=%lu\n",
-               (unsigned long)coop_count, (unsigned long)sw);
+    vga_printf("M9/SCHED: preempt A=%lu B=%lu switches=%lu FAIL\n",
+               (unsigned long)spin_a, (unsigned long)spin_b,
+               (unsigned long)psw);
     return -1;
 }

@@ -2,6 +2,7 @@
  * 来源声明 —— 详见 docs/AI-使用记录.md
  *   AI 生成: 2026-11-21, M9 Task 1。原档位 🔴(IRQ0 handler 与 tick 计数承载 M9 概念);
  *            队员「做吧」走效率出口, 由 AI 代写并代跑验收。
+ *            2026-11-21, M9 Task 3: timer_irq 在 ticks++ 之后调 sched_tick()。
  *
  * 本文件只回答一个问题: IRQ0 来了要记一笔, 并让内核知道时间过了多少。
  *   - 它不懂 8254 的端口(那是 pit.c);
@@ -12,6 +13,7 @@
 #include "pit.h"
 #include "irq.h"
 #include "pic.h"
+#include "sched.h"
 #include "vga.h"
 
 /* IRQ 上下文写、线程上下文读, 必须 volatile, 否则 -O2 会把读取提到循环外。 */
@@ -21,11 +23,12 @@ static void timer_irq(regs_t *r) {
     (void)r;
 
     /*
-     * 这里只记账。抢占决策是 Task 3 的事:
-     * 那时会再加一行 sched_tick(), 由 irq_dispatch 在 EOI 之后切栈。
-     * 现在绝不能在这里打印/分配/碰 VGA —— 中断上下文只做最短的事。
+     * 这里只记账 + 置 need_resched。
+     * 真正的切栈不在这里 —— irq_dispatch 会在 pic_send_eoi() 之后调 sched_preempt()。
+     * 绝不能在这里打印/分配/碰 VGA —— 中断上下文只做最短的事。
      */
     ticks++;
+    sched_tick();
 }
 
 void timer_init(uint32_t hz) {

@@ -590,6 +590,8 @@ git commit -m "M9: preemptive round-robin on IRQ0"
 - `pick_next` 没有选到 DEAD;
 - 主线程的栈和上下文完好。
 
+> **订正(2026-11-21 复查)**:只看 `a_done && b_done` 会假通过 —— 两个标志在 `thread_exit()` **之前**置位,worker 被 tick 抢占时仍可能是 RUNNABLE,主线程照样打印 `main resumed PASS`。自检改为在 `thread_exit()` 里 `state = THREAD_DEAD` 之后累加 `dead_count`,并等待 `dead_count == 2`;模拟"worker 只置 done、不退出"时,自检应打印 `dead=1 ... FAIL`,不打印 `main resumed`。
+
 同时检查 `thread_exit()` 的守卫(二选一,做一条即可):
 - **负对照 A**:临时让 `pick_next()` 不跳过 `THREAD_DEAD`(把 `state == THREAD_RUNNABLE` 的判据改成 `state != THREAD_UNUSED`)。coop 退出后主线程再 `thread_yield()`,调度器会把 DEAD 的 coop 再装回 RSP。Expected:跳死栈/`#GP`/挂死,没有 `coop PASS`。
 - **负对照 B**:临时在 `sched_self_test()` 开头加一句 `thread_exit()`,并把 `thread_exit()` 的 `id == 0` 守卫去掉。Expected:主线程把自己标成 DEAD 后无人可跑,系统停机/挂死。

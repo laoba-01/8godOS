@@ -54,7 +54,7 @@
 |------|------|------|
 | `src/boot.asm` | **混合** | M1/M2 由队员编写。AI 于 2026-09-11 **应队员要求**（「把注释全删了吧」）发出 9 次 Edit，**内容为纯删注释（指令行逐字未变）**，且这些改动**未进入任何提交**——M7 之前该文件与 M2 提交 `b0186ac` 逐字一致。AI 于 2026-10-11（M7 Task 1）应队员要求（「汇编和链接我都不会，你帮我写吧」）把引导期结构迁入 `.bootstrap` 段、加 `.bss` 清零循环（见第三节）。 |
 | `src/linker.ld` | **混合** | M1 由队员编写。AI 于 2026-10-11（M7 Task 1）新增 `.bootstrap` 输出段与 `__bss_start`/`__bss_end` 夹子。 |
-| `src/kernel.c` | **混合** | M3 的 `kmain` 由队员手写。AI 于 09-14、09-15 整写（M5 结构调整）、09-17 整写（M6 增加 `idt_init()` 与异常用例开关）、10-12 加 `m7_probe()`/`M7_CASE` 探路开关、10-13 应队员要求删去 `kmain` 开头的 M5 遗留输出（两行 `vga_printf` 自检 + `M5: VGA terminal` 一行；副作用：启动路径上不再覆盖 `%c`/`%s`/`%%`/`%d`/`%u`/`%x`/`%p`）、11-01/11-02（M8 Task 1/2 接 `pmm_init` 与自检）、11-07（Task 3~6：`vm_init`、`heap_init`、`vm_self_test`、`heap_self_test`；Task 5 订正 `M6_CASE==4` 的故障地址）。 |
+| `src/kernel.c` | **混合** | M3 的 `kmain` 由队员手写。AI 于 09-14、09-15 整写（M5 结构调整）、09-17 整写（M6 增加 `idt_init()` 与异常用例开关）、10-12 加 `m7_probe()`/`M7_CASE` 探路开关、10-13 应队员要求删去 `kmain` 开头的 M5 遗留输出（两行 `vga_printf` 自检 + `M5: VGA terminal` 一行；副作用：启动路径上不再覆盖 `%c`/`%s`/`%%`/`%d`/`%u`/`%x`/`%p`）、11-01/11-02（M8 Task 1/2 接 `pmm_init` 与自检）、11-07（Task 3~6：`vm_init`、`heap_init`、`vm_self_test`、`heap_self_test`；Task 5 订正 `M6_CASE==4` 的故障地址）、11-21（M9 Task 1：`timer_init(100)` 初始化序列与 `timer_self_test`）。 |
 | `src/vga.h` | **AI 生成** | 2026-09-14 由 AI 整写（队员要求「vga.h写吧,头文件何函数都还没声明」）。 |
 | `src/vga.c` | **混合** | M5 拆分后，AI 于 09-15 整写（队员要求「剩下的你直接帮我写吧,今晚M5要完工」）；M6 的 `vga_printf` 与 `%X` 由 AI 于 09-17 生成。 |
 | `src/io.h` | **队员手写** | M5 编写，AI 未改动。 |
@@ -65,9 +65,11 @@
 | `src/pmm.c` / `pmm.h` | **AI 生成** | M8 Task 1（11-01）：multiboot2 信息结构映射 + 解析；Task 2（11-02）：位图帧分配器 + 恒等映射扩展 + 自检。 |
 | `src/vm.c` / `vm.h` | **AI 生成** | M8 Task 3（11-07）：四级遍历器、`vm_map`/`vm_unmap`；Task 4：`vm_create_space` + CR3 切换；Task 5：`#PF` 恢复 + 按需分页。 |
 | `src/heap.c` / `heap.h` | **AI 生成** | M8 Task 6（11-07）：堆块布局、`kmalloc`/`kfree`、切分/合并、自检。 |
+| `src/pit.c` / `pit.h` | **AI 生成** | M9 Task 1（2026-11-21）：8254 通道 0 编程（`0x43`/`0x40`、分频 11932、方式 3）。原档位 🔴，队员「做吧」走效率出口。 |
+| `src/timer.c` / `timer.h` | **AI 生成** | M9 Task 1（11-21）：IRQ0 handler、tick 计数、`timer_init`/`timer_ticks`/`timer_self_test`。原档位 🔴，效率出口。 |
 | `src/irq.c` | **AI 生成** | M7（10-12）**占位实现**（`irq_dispatch` 只打印向量号）。⚠ 原档位 🔴，Task 3 由队员从零重写；重写后本行与文件头声明一并改写。 |
 | `src/irq.h` | **AI 生成** | M7（10-12）：`isr_reg_t` 与 `irq_dispatch` 原型。原档位 ⚪。 |
-| `Makefile` | **混合** | M1/M4 由队员编写；09-14、09-15、09-17、10-12、10-20 由 AI 增改构建规则；M8（11-01~11-07）由 AI 增加 `mb2.o`/`pmm.o`/`vm.o`/`heap.o` 及依赖。 |
+| `Makefile` | **混合** | M1/M4 由队员编写；09-14、09-15、09-17、10-12、10-20 由 AI 增改构建规则；M8（11-01~11-07）由 AI 增加 `mb2.o`/`pmm.o`/`vm.o`/`heap.o` 及依赖；M9 Task 1（11-21）由 AI 增加 `pit.o`/`timer.o` 及依赖。 |
 | `tools/decode_vga.py` | **AI 生成** | 原版 09-15 由 AI 写入 `build/`（已随 `make clean` 丢失）；09-17 由 AI 重建并迁至 `tools/`。 |
 | `计划书.md` | **AI 生成 + 队员修订** | 2026-09-06 由 AI 起草（该会话首条请求即「帮我拟草一份计划书」）；此后各里程碑由 AI 逐次更新，队员审阅。 |
 | `README.md` | **AI 生成 + 队员修订** | 09-08 由 AI 写入，其后多次由 AI 更新。 |
@@ -369,6 +371,7 @@
 | 6 | 计划书 M6 写「其余 **24** 个不压（错误码）」，实际应为 **22** 个（32 减去带错误码的 10 个） | AI（计划书） | AI 在执行前复核规格时算出 | 两份文档统一为 22 |
 | 7 | 计划 M6 Task 2 的 `%p` 期望值写成 15 位十六进制（`0x0000000000b8000`），与「16 位零填充」的规格不符，少一个 0 | AI（计划） | AI 复核期望值时逐字数字符发现 | 修正为 `0x00000000000b8000` |
 | 8 | **AI 执行 `make clean`（`rm -rf build/`）时，未先检查 `build/` 内容，删除了队员的取证脚本与 M5 全部证据文件** | AI | 事后 `ls build/` 发现文件消失 | 重建 `decode_vga.py` 并迁至 `tools/`（在 `build/` 之外、纳入 git）。**结构性修正** |
+| 9 | 计划 M9 Task 1 Step 2 写「`sleep 10` 后取屏」，但 RED 的超时循环是 1 亿次 `pause`；QEMU TCG 实测约 30~45 秒才退出 | AI（计划） | 首次 RED 取证屏幕停在 `M8/HEAP: coalesce` 之后无输出，误以为自检挂死；延长到 `sleep 45` 后看到 `M9/PIT: FAIL ticks=0` | 计划 Step 2 加订正注记：RED 取证用 `sleep 45`；GREEN 因 tick 达 20 即提前退出，`sleep 15` 足够 |
 
 **第 8 条是 AI 造成实际损失的记录**，按赛规「AI 生成内容是否存在错误、如何发现修正验证」如实登记，不作隐瞒。
 
@@ -543,6 +546,7 @@ C:\Users\<用户>\.claude\projects\D--8GodOS\*.jsonl
 | 2026-11-07 | 本次会话 | **M8 Task 5（🔴：`vm_handle_page_fault`、`idt.c` 的 #PF 分支、按需分页自检）** | 按计划 AI 全写 `#PF` 恢复与堆区按需分页。TDD：先看 `EXCEPTION 0x0E`、`cr2=0xffff800000fff000`，再实现处理器并实测 `demand fault c0=0 c1=1 c2=1 PASS`、`-d int` 恰好一次 `v=0e`；键盘回归 `sendkey h` 屏幕出 `h`。**发现计划冲突**：Step 5 原用 `0x300000` 验证「堆区外仍 panic」，但 M8 Task 2 已把恒等映射扩到可用 RAM，该地址现在有映射；`M6_CASE==4` 改用 `0x40000000`，实测 `cr2=0x40000000` 并 panic。计划已加订正注记 |
 | 2026-11-07 | 本次会话 | **M8 Task 6（🔴：`heap_init`、`kmalloc`/`kfree`、`heap_self_test`）** | 按计划 AI 全写 `heap.c`/`heap.h`，接上 `kernel.c` 的 `heap_init()` 与自检。TDD：先看 `M8/HEAP: FAIL alloc`，再实现 first-fit + 切分 + 合并，实测 `align/overlap/pattern`、`oom`、`cross-page +24`、`coalesce (free=0xf0) PASS`。**负对照暴露计划测试的两处假通过**：① `d=kmalloc(200)` 对齐后 208、b 块单块就够；② 尾部巨大空闲块会直接满足 `d`。改为 `d=224` 且先占满尾部，负对照（删高地址合并）才正确失败（`free=0xe0`）。计划已加订正注记 |
 | 2026-11-07 | 本次会话 | **M8 Task 7（收尾：全量回归 + 文档回填）** | AI 执行 `make clean && make`（零 gcc 警告，`ld` 仅 M5 两条），代跑全量回归：PMM/VM/地址空间/按需分页/HEAP/键盘/`#DE`/堆区外 `#PF`/256MB vs 512MB（`free` 65220 vs 130756）全过；回填 `计划书.md` §M8、`README.md` 目录与进度、本文件逐文件表。按 2026-11-01 约定，`M8-串联.md` 与「埋错找 bug」收尾不执行 |
+| 2026-11-21 | 本次会话 | **M9 Task 1（🔴：`pit.c` 的 8254 编程、`timer.c` 的 IRQ0 handler/tick/自检）** | 队员「做吧」→ AI 全写、代跑验收。TDD：先看 `M9/PIT: FAIL ticks=0` 后停机，再实现分频与 `ticks++`，实测 `M9/PIT: hz=100 ticks=21 PASS`；IMR `0xfc`；`-d int` 中 `v=20` 1391 次、`v=08` 0 次；负对照（改为 `pic_mask(0)`）实测 `FAIL ticks=0` 后停机，还原复验 PASS |
 
 **M7 分工表（2026-09-21 定）**：
 

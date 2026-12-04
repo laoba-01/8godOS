@@ -29,6 +29,7 @@
 
 #include "vga.h"
 #include "idt.h"
+#include "gdt.h"
 #include "pmm.h"
 #include "vm.h"
 #include "heap.h"
@@ -84,6 +85,15 @@ void kmain(uint64_t mb_info) {
      * 反过来的话, 窗口期内硬件会按出厂落点发货 → IRQ 冒充 CPU 异常。
      */
     idt_init();
+
+    /* M10: 运行时 GDT + TSS。不依赖内存管理, 放在 vm_init 之前;
+       必须在任何 ring3 之前完成, 并让 TSS.RSP0 可用。 */
+    if (gdt_init() != 0) {
+        vga_printf("M10/GDT: init failed, halt\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
+    }
 
     /* 只读 CR3 记录内核 PML4, 必须在 pmm_init 之前:
        之后 #PF 处理器要靠一个有效的 kernel_space。 */

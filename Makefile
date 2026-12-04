@@ -36,7 +36,7 @@ $(BUILD_DIR):
 $(BUILD_DIR)/boot.o: src/boot.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(BUILD_DIR)/kernel.o: src/kernel.c src/vga.h src/idt.h src/pmm.h src/vm.h src/heap.h src/pic.h src/keyboard.h src/timer.h src/sched.h | $(BUILD_DIR)
+$(BUILD_DIR)/kernel.o: src/kernel.c src/vga.h src/idt.h src/gdt.h src/pmm.h src/vm.h src/heap.h src/pic.h src/keyboard.h src/timer.h src/sched.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/vga.o: src/vga.c src/vga.h src/io.h | $(BUILD_DIR)
@@ -46,6 +46,9 @@ $(BUILD_DIR)/isr.o: src/isr.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
 $(BUILD_DIR)/idt.o: src/idt.c src/idt.h src/irq.h src/vga.h src/vm.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/gdt.o: src/gdt.c src/gdt.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/irq.o: src/irq.c src/irq.h src/idt.h src/pic.h src/sched.h src/vga.h | $(BUILD_DIR)
@@ -82,14 +85,15 @@ $(BUILD_DIR)/switch.o: src/switch.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
 $(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/vga.o \
-           $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o $(BUILD_DIR)/irq.o \
+           $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o $(BUILD_DIR)/gdt.o $(BUILD_DIR)/irq.o \
            $(BUILD_DIR)/pic.o $(BUILD_DIR)/keyboard.o \
            $(BUILD_DIR)/mb2.o $(BUILD_DIR)/pmm.o $(BUILD_DIR)/vm.o \
            $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
            $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o \
 	      $(BUILD_DIR)/vga.o $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o \
-	      $(BUILD_DIR)/irq.o $(BUILD_DIR)/pic.o $(BUILD_DIR)/keyboard.o \
+	      $(BUILD_DIR)/gdt.o $(BUILD_DIR)/irq.o $(BUILD_DIR)/pic.o \
+	      $(BUILD_DIR)/keyboard.o \
 	      $(BUILD_DIR)/mb2.o $(BUILD_DIR)/pmm.o $(BUILD_DIR)/vm.o \
 	      $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
 	      $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o

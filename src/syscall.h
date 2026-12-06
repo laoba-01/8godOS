@@ -17,4 +17,7 @@ void syscall_dispatch(regs_t *r);
 /* 最近一次系统调用进入时的 CPL(自检用; 正常应为 3)。 */
 int syscall_last_cpl(void);
 
+/* CPL3 异常(非 0x80、非 IRQ): 打印现场并终止当前进程, 不返回。 */
+void user_fault_kill(regs_t *r) __attribute__((noreturn));
+
 #endif /* SYSCALL_H */

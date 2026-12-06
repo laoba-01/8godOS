@@ -160,6 +160,12 @@ void isr_handler(regs_t *r) {
         return;      /* 返回 common stub → pop 掉现场 → iretq 回到被打断的那条指令之后 */
     }
 
+    /* M10: CPL3 的异常只杀当前进程。判据用 CS.RPL, 不用错误码的 U/S 位;
+       必须排在 #PF 恢复与 panic 之前 —— 用户态异常不能拖垮内核。 */
+    if ((r->cs & 3) == 3) {
+        user_fault_kill(r);
+    }
+
     /* #PF(14) 先问内存层能不能补页; 补上了就返回, iretq 会重试出错指令。
        处理不了(堆区外/保护错误/重入)才落到下面的 panic。 */
     if (r->vector == 14 && vm_handle_page_fault(r)) {

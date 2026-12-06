@@ -62,6 +62,20 @@ $(BUILD_DIR)/hello_blob.o: $(BUILD_DIR)/hello.bin
 	objcopy --add-section .note.GNU-stack=/dev/null \
 	        --set-section-flags .note.GNU-stack=noload,readonly $@
 
+$(BUILD_DIR)/crash.o: user/crash.c src/syscall_abi.h user/user.ld | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/crash.elf: $(BUILD_DIR)/crash.o user/user.ld
+	$(LD) -nostdlib -z max-page-size=0x1000 -T user/user.ld -o $@ $<
+
+$(BUILD_DIR)/crash.bin: $(BUILD_DIR)/crash.elf
+	objcopy -O binary $< $@
+
+$(BUILD_DIR)/crash_blob.o: $(BUILD_DIR)/crash.bin
+	objcopy -I binary -O elf64-x86-64 -B i386:x86-64 $< $@
+	objcopy --add-section .note.GNU-stack=/dev/null \
+	        --set-section-flags .note.GNU-stack=noload,readonly $@
+
 $(BUILD_DIR)/isr.o: src/isr.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
@@ -120,7 +134,7 @@ $(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/vga.o \
            $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
            $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o \
            $(BUILD_DIR)/syscall.o $(BUILD_DIR)/usermode.o $(BUILD_DIR)/user_entry.o \
-           $(BUILD_DIR)/hello_blob.o src/linker.ld
+           $(BUILD_DIR)/hello_blob.o $(BUILD_DIR)/crash_blob.o src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o \
 	      $(BUILD_DIR)/vga.o $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o \
 	      $(BUILD_DIR)/gdt.o $(BUILD_DIR)/irq.o $(BUILD_DIR)/pic.o \
@@ -129,7 +143,7 @@ $(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/vga.o \
 	      $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
 	      $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o \
 	      $(BUILD_DIR)/syscall.o $(BUILD_DIR)/usermode.o $(BUILD_DIR)/user_entry.o \
-	      $(BUILD_DIR)/hello_blob.o
+	      $(BUILD_DIR)/hello_blob.o $(BUILD_DIR)/crash_blob.o
 
 iso: $(ISO)
 

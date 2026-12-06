@@ -2,7 +2,7 @@
  * 来源声明 —— 详见 docs/AI-使用记录.md
  *   AI 生成: 2026-12-04, M10 Task 2。原档位 🔴(系统调用分发与 copyin 校验承载
  *            M10 的安全边界), 按 2026-11-01 约定由 AI 实现并代跑验收。
- *            Task 3 会在这里加 user_fault_kill。
+ *            Task 3 在这里加入 user_fault_kill(CPL3 异常只杀进程)。
  *
  * 本文件只回答一个问题: 用户通过 int 0x80 请求什么, 内核代它做什么?
  *   - 它不懂页表怎么走(调用 vm_user_check);
@@ -100,4 +100,15 @@ void syscall_dispatch(regs_t *r) {
 
 int syscall_last_cpl(void) {
     return last_cpl;
+}
+
+/*
+ * CPL3 的 #PF/#GP/#DE/#UD 等: 打印用户现场, 以 exit_cause=2 终止本进程。
+ * 内核不 panic, 调度器随后切到下一个线程。
+ */
+void user_fault_kill(regs_t *r) {
+    vga_printf("M10/USER: fault pid=%lu vec=0x%02lX err=0x%lx rip=0x%lx killed\n",
+               (unsigned long)sched_current_id(), r->vector,
+               r->error_code, r->rip);
+    thread_terminate_current(2, (long)r->vector);
 }

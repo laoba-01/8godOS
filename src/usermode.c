@@ -1,7 +1,7 @@
 /*
  * 来源声明 —— 详见 docs/AI-使用记录.md
  *   AI 生成: 2026-12-04, M10 Task 2。原档位 🔴(flat binary 装载与用户线程生命周期)。
- *            Task 3/4 会在这里加 crash/probe 阶段。
+ *            Task 3 已加 crash 阶段; Task 4 会加 probe 阶段。
  *
  * 本文件只回答一个问题: 怎么把一个构建期嵌入的 flat binary 变成一个
  * 可被调度器接管的用户线程?
@@ -25,6 +25,8 @@
 /* 构建期嵌进内核的 flat binary(objcopy -I binary 生成的符号)。 */
 extern const uint8_t _binary_build_hello_bin_start[];
 extern const uint8_t _binary_build_hello_bin_end[];
+extern const uint8_t _binary_build_crash_bin_start[];
+extern const uint8_t _binary_build_crash_bin_end[];
 
 static void zero_frame(uint64_t pa) {
     volatile uint64_t *p = (volatile uint64_t *)(uintptr_t)pa;
@@ -133,6 +135,26 @@ int user_self_test(void) {
     }
 
     vga_printf("M10/USER: hello PASS\n");
+
+    /* crash: 槽 5, 用户态 #PF 必须只杀进程 */
+    id = user_load(_binary_build_crash_bin_start,
+                   _binary_build_crash_bin_end, "crash");
+    if (id < 0) {
+        vga_printf("M10/USER: FAIL load crash\n");
+        return -1;
+    }
+
+    if (wait_user(id, &cause, &code) != 0) {
+        vga_printf("M10/USER: FAIL crash timeout\n");
+        return -1;
+    }
+
+    if (cause != 2 || code != 0x0E) {
+        vga_printf("M10/USER: crash FAIL cause=%d code=%ld\n", cause, code);
+        return -1;
+    }
+
+    vga_printf("M10/USER: fault killed PASS\n");
     vga_printf("M10/USER: self-test PASS\n");
     return 0;
 }

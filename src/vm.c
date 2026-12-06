@@ -61,10 +61,15 @@ page_table_t *vm_current_space(void) {
 
 /*
  * 四级遍历: 返回最后一级 PT 项的地址。
- *   create=1 时缺表就分配一帧并清零; create=0 或缺帧/OOM/遇到大页返回 NULL。
+ *   create=1 时缺表就分配一帧并清零, 中间项用 mid_flags;
+ *   create=0 / 缺帧 / OOM / 大页 / 已有中间项缺 mid_flags 返回 NULL。
  * 分配出来的页表页不回收(M8 不做页表回收)。
+ *
+ * M10: mid_flags 让用户映射可以把 PRESENT|WRITE|USER 一次性写到每一级;
+ * 内核映射仍传 PRESENT|WRITE, 行为与 M8 相同。
  */
-static uint64_t *vm_walk(page_table_t *space, uint64_t va, int create) {
+static uint64_t *vm_walk_flags(page_table_t *space, uint64_t va, int create,
+                               uint64_t mid_flags) {
     if (space == 0) {
         return 0;
     }
@@ -86,9 +91,11 @@ static uint64_t *vm_walk(page_table_t *space, uint64_t va, int create) {
         for (int i = 0; i < 512; i++) {
             next[i] = 0;
         }
-        *pte = (pa & VM_ADDR_MASK) | VM_PTE_PRESENT | VM_PTE_WRITE;
+        *pte = (pa & VM_ADDR_MASK) | mid_flags;
     } else if (*pte & VM_PTE_HUGE) {
         return 0;   /* 大页无法继续往下走 */
+    } else if ((*pte & mid_flags) != mid_flags) {
+        return 0;   /* 已有中间项缺要求的权限(例如缺 USER), 不悄悄改 */
     }
     table = (uint64_t *)(uintptr_t)(*pte & VM_ADDR_MASK);
 
@@ -106,8 +113,10 @@ static uint64_t *vm_walk(page_table_t *space, uint64_t va, int create) {
         for (int i = 0; i < 512; i++) {
             next[i] = 0;
         }
-        *pte = (pa & VM_ADDR_MASK) | VM_PTE_PRESENT | VM_PTE_WRITE;
+        *pte = (pa & VM_ADDR_MASK) | mid_flags;
     } else if (*pte & VM_PTE_HUGE) {
+        return 0;
+    } else if ((*pte & mid_flags) != mid_flags) {
         return 0;
     }
     table = (uint64_t *)(uintptr_t)(*pte & VM_ADDR_MASK);
@@ -126,14 +135,20 @@ static uint64_t *vm_walk(page_table_t *space, uint64_t va, int create) {
         for (int i = 0; i < 512; i++) {
             next[i] = 0;
         }
-        *pte = (pa & VM_ADDR_MASK) | VM_PTE_PRESENT | VM_PTE_WRITE;
+        *pte = (pa & VM_ADDR_MASK) | mid_flags;
     } else if (*pte & VM_PTE_HUGE) {
+        return 0;
+    } else if ((*pte & mid_flags) != mid_flags) {
         return 0;
     }
     table = (uint64_t *)(uintptr_t)(*pte & VM_ADDR_MASK);
 
     /* PT 项就是最终映射。 */
     return &table[(va >> 12) & 0x1FF];
+}
+
+static uint64_t *vm_walk(page_table_t *space, uint64_t va, int create) {
+    return vm_walk_flags(space, va, create, VM_PTE_PRESENT | VM_PTE_WRITE);
 }
 
 int vm_map(page_table_t *space, uint64_t va, uint64_t pa, uint64_t flags) {
@@ -161,6 +176,84 @@ int vm_map(page_table_t *space, uint64_t va, uint64_t pa, uint64_t flags) {
 
     *pte = (pa & VM_ADDR_MASK) | flags;
     vm_invlpg(va);
+    return 0;
+}
+
+int vm_map_user(page_table_t *space, uint64_t va, uint64_t pa, uint64_t flags) {
+    if (space == 0) {
+        return -1;
+    }
+    if ((va & (VM_PAGE_SIZE - 1)) != 0 || (pa & (VM_PAGE_SIZE - 1)) != 0) {
+        return -1;
+    }
+    if (pa >= PMM_MAX_PHYS) {
+        return -1;
+    }
+    /* 只允许 PML4[129] 的用户区; 低 1GB 恒等映射仍由 vm_map 拒绝。 */
+    if (va < VM_USER_BASE || va > VM_USER_TOP - VM_PAGE_SIZE) {
+        return -1;
+    }
+
+    uint64_t *pte = vm_walk_flags(space, va, 1,
+                                  VM_PTE_PRESENT | VM_PTE_WRITE | VM_PTE_USER);
+    if (pte == 0) {
+        return -1;
+    }
+    if (*pte & VM_PTE_PRESENT) {
+        return -1;   /* 不静默覆盖已有映射 */
+    }
+
+    *pte = (pa & VM_ADDR_MASK) | flags | VM_PTE_USER;
+    vm_invlpg(va);
+    return 0;
+}
+
+int vm_user_check(page_table_t *space, uint64_t va, uint64_t len) {
+    const uint64_t need = VM_PTE_PRESENT | VM_PTE_USER;
+
+    if (space == 0) {
+        return -1;
+    }
+    if (len == 0) {
+        return 0;
+    }
+    if (va < VM_USER_BASE || va >= VM_USER_TOP) {
+        return -1;
+    }
+    if (len > VM_USER_TOP - va) {
+        return -1;   /* 同时挡住 va+len 溢出 */
+    }
+
+    uint64_t end = va + len;
+    for (uint64_t page = va & ~(VM_PAGE_SIZE - 1); page < end;
+         page += VM_PAGE_SIZE) {
+        uint64_t *table = space->entry;
+        uint64_t e;
+
+        e = table[(page >> 39) & 0x1FF];
+        if ((e & need) != need || (e & VM_PTE_HUGE)) {
+            return -1;
+        }
+        table = (uint64_t *)(uintptr_t)(e & VM_ADDR_MASK);
+
+        e = table[(page >> 30) & 0x1FF];
+        if ((e & need) != need || (e & VM_PTE_HUGE)) {
+            return -1;
+        }
+        table = (uint64_t *)(uintptr_t)(e & VM_ADDR_MASK);
+
+        e = table[(page >> 21) & 0x1FF];
+        if ((e & need) != need || (e & VM_PTE_HUGE)) {
+            return -1;
+        }
+        table = (uint64_t *)(uintptr_t)(e & VM_ADDR_MASK);
+
+        e = table[(page >> 12) & 0x1FF];
+        if ((e & need) != need) {
+            return -1;
+        }
+    }
+
     return 0;
 }
 

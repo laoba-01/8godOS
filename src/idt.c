@@ -16,6 +16,8 @@
 #include "irq.h"
 #include "vga.h"
 #include "vm.h"
+#include "syscall.h"
+#include "sched.h"
 
 /* stub 地址表, 由 isr.asm 生成 —— M7 起是 48 项(0~31 异常, 32~47 外部中断) */
 extern void *isr_stub_table[48];
@@ -73,14 +75,25 @@ static inline uint64_t read_cr2(void) {
 }
 
 /* 把第 vec 号门填成指向 handler。64 位 offset 要拆成低/中/高三段, 是 x86 的历史遗留布局。 */
-static void set_gate(int vec, uint64_t handler) {
+static void set_gate_attr(int vec, uint64_t handler, uint8_t type_attr) {
     idt[vec].offset_low  = (uint16_t)(handler & 0xFFFF);
     idt[vec].selector    = IDT_SELECTOR;
     idt[vec].ist         = 0;                    /* 不做 IST, 用当前栈 */
-    idt[vec].type_attr   = IDT_TYPE_ATTR;
+    idt[vec].type_attr   = type_attr;
     idt[vec].offset_mid  = (uint16_t)((handler >> 16) & 0xFFFF);
     idt[vec].offset_high = (uint32_t)((handler >> 32) & 0xFFFFFFFF);
     idt[vec].zero        = 0;
+}
+
+static void set_gate(int vec, uint64_t handler) {
+    set_gate_attr(vec, handler, IDT_TYPE_ATTR);
+}
+
+void idt_set_gate(int vec, uint64_t handler, uint8_t type_attr) {
+    if (vec < 0 || vec >= IDT_ENTRIES) {
+        return;
+    }
+    set_gate_attr(vec, handler, type_attr);
 }
 
 void idt_init(void) {
@@ -136,6 +149,12 @@ void isr_handler(regs_t *r) {
        判据只写 `>= IDT_IRQ_BASE` 而不写区间上界: 门的 48~255 项全是 P=0(不存在的门),
        硬件送不进来, 软件 `int $0x30` 会先撞 #GP, 所以到这里的一定落在 32~47。
        分支必须排在打印之前 —— 否则 IRQ 也会先打一行 "EXCEPTION", 且永远走到停机循环。 */
+    /* M10: 0x80 是用户系统调用门, 不是 IRQ(虽然 128 >= 32), 必须先分流。 */
+    if (r->vector == 0x80) {
+        syscall_dispatch(r);
+        return;
+    }
+
     if (r->vector >= IDT_IRQ_BASE) {
         irq_dispatch(r);
         return;      /* 返回 common stub → pop 掉现场 → iretq 回到被打断的那条指令之后 */

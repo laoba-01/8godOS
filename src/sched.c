@@ -18,6 +18,9 @@
 #include "heap.h"
 #include "timer.h"
 #include "vga.h"
+#include "vm.h"
+#include "gdt.h"
+#include "usermode.h"
 
 static thread_t threads[SCHED_MAX_THREADS];
 static thread_t *current;
@@ -62,6 +65,12 @@ void sched_init(void) {
         threads[i].name = NULL;
         threads[i].state = THREAD_UNUSED;
         threads[i].id = i;
+        threads[i].is_user = 0;
+        threads[i].space = NULL;
+        threads[i].user_entry = 0;
+        threads[i].user_stack_top = 0;
+        threads[i].exit_cause = 0;
+        threads[i].exit_code = 0;
     }
 
     /* 线程 0 = main, 用 .bootstrap 的 16KB 启动栈, 永不退出。 */
@@ -90,7 +99,9 @@ static thread_t *pick_next(void) {
     return current;
 }
 
-int thread_create(const char *name, void (*fn)(void)) {
+static int thread_create_common(const char *name, void (*fn)(void),
+                                int is_user, uint64_t entry,
+                                uint64_t stack_top, page_table_t *space) {
     uint64_t flags = irq_save();
 
     size_t slot = 0;
@@ -154,6 +165,12 @@ int thread_create(const char *name, void (*fn)(void)) {
     t->fn = fn;
     t->name = name;
     t->id = slot;
+    t->is_user = is_user;
+    t->space = space;
+    t->user_entry = entry;
+    t->user_stack_top = stack_top;
+    t->exit_cause = 0;
+    t->exit_code = 0;
 
     /*
      * release 屏障: 保证调度器看到 state == RUNNABLE 时,
@@ -164,6 +181,15 @@ int thread_create(const char *name, void (*fn)(void)) {
 
     irq_restore(flags);
     return (int)slot;
+}
+
+int thread_create(const char *name, void (*fn)(void)) {
+    return thread_create_common(name, fn, 0, 0, 0, NULL);
+}
+
+int thread_create_user(const char *name, uint64_t entry, uint64_t stack_top,
+                       page_table_t *space) {
+    return thread_create_common(name, NULL, 1, entry, stack_top, space);
 }
 
 void thread_yield(void) {
@@ -198,6 +224,20 @@ void sched_preempt(void) {
     next->state = THREAD_RUNNING;
     current = next;
     switches++;
+
+    /*
+     * M10: 切栈之前先切地址空间与 TSS.RSP0。
+     * 当前执行流在 prev 的内核栈上, 而内核代码/栈在所有地址空间共享,
+     * 所以先换 CR3、再 context_switch 是安全的。
+     * RSP0 必须在下次 ring3→ring0 之前就位: 切到用户线程写它的内核栈顶,
+     * 切到内核线程写 0(内核线程用不到)。
+     */
+    if (next->space != prev->space) {
+        vm_switch(next->space ? next->space : vm_kernel_space());
+    }
+    tss_set_rsp0(next->is_user
+                 ? (uint64_t)(uintptr_t)(next->stack_base + next->stack_size)
+                 : 0);
 
     /*
      * 返回时 current 已经是切回来的线程(由切回它的那次 sched_preempt 设置)。
@@ -236,8 +276,63 @@ void thread_exit(void) {
 }
 
 void thread_entry(void) {
-    current->fn();
+    if (current->is_user) {
+        /* ring3 入口: 正常不会返回; 用户 exit/异常都走 thread_terminate_current。 */
+        user_enter(current->user_entry, current->user_stack_top);
+    } else {
+        current->fn();
+    }
     thread_exit();
+}
+
+void thread_terminate_current(int cause, long code) {
+    /* 线程 0 是 main, 不允许被用户路径终止。 */
+    if (current->id == 0) {
+        vga_printf("M10: main thread terminated\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
+    }
+
+    /*
+     * 先 cli 再写字段/标 DEAD: 与 M9 的 thread_exit 同样的顺序,
+     * 不给 tick 一个看到半写状态再切走的窗口。
+     * 用户终止不累加 M9 的 dead_count。
+     */
+    __asm__ volatile ("cli" ::: "memory");
+    current->exit_cause = cause;
+    current->exit_code = code;
+    current->state = THREAD_DEAD;
+    need_resched = 1;
+    sched_preempt();
+
+    /* 死线程不会再被选中; 万一回来了, 停机兜底。 */
+    for (;;) {
+        __asm__ volatile ("cli; hlt");
+    }
+}
+
+int sched_exit_info(uint64_t id, int *cause, long *code) {
+    if (id >= (uint64_t)SCHED_MAX_THREADS) {
+        return -1;
+    }
+
+    thread_t *t = &threads[id];
+    if (t->state != THREAD_DEAD || t->exit_cause == 0) {
+        return -1;
+    }
+
+    if (cause != NULL) {
+        *cause = t->exit_cause;
+    }
+    if (code != NULL) {
+        *code = t->exit_code;
+    }
+    return 0;
+}
+
+uint64_t sched_current_id(void) {
+    return current->id;
 }
 
 uint64_t sched_switches(void) {

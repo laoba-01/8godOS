@@ -75,4 +75,11 @@ _Static_assert(sizeof(idt_entry_t) == 16, "IDT 门描述符必须是 16 字节")
 
 void idt_init(void);
 
+/*
+ * 运行时装一个门(例如 0x80 用户系统调用门)。selector 固定 0x08, ist=0;
+ * type_attr 由调用者给(系统调用门用 0xEE: P=1, DPL=3, 64 位中断门)。
+ * vec 越界时静默忽略。
+ */
+void idt_set_gate(int vec, uint64_t handler, uint8_t type_attr);
+
 #endif /* IDT_H */

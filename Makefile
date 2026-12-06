@@ -26,6 +26,12 @@ CFLAGS := -ffreestanding -fno-stack-protector -fno-pie -no-pie -m64 \
           -Wall -Wextra -O2
 LDFLAGS := -nostdlib -z max-page-size=0x1000 -T src/linker.ld
 
+# 用户程序: 与内核一样关 red zone/SSE/stack protector; -Isrc 找 syscall_abi.h。
+USER_CFLAGS := -ffreestanding -fno-stack-protector -fno-pie -no-pie -m64 \
+               -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mcmodel=large \
+               -fno-common -fno-asynchronous-unwind-tables -fno-unwind-tables \
+               -Wall -Wextra -O2 -Isrc
+
 .PHONY: all clean run iso
 
 all: $(ISO)
@@ -36,16 +42,33 @@ $(BUILD_DIR):
 $(BUILD_DIR)/boot.o: src/boot.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(BUILD_DIR)/kernel.o: src/kernel.c src/vga.h src/idt.h src/gdt.h src/pmm.h src/vm.h src/heap.h src/pic.h src/keyboard.h src/timer.h src/sched.h | $(BUILD_DIR)
+$(BUILD_DIR)/kernel.o: src/kernel.c src/vga.h src/idt.h src/gdt.h src/syscall.h src/pmm.h src/vm.h src/heap.h src/pic.h src/keyboard.h src/timer.h src/sched.h src/usermode.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/vga.o: src/vga.c src/vga.h src/io.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/hello.o: user/hello.c src/syscall_abi.h user/user.ld | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/hello.elf: $(BUILD_DIR)/hello.o user/user.ld
+	$(LD) -nostdlib -z max-page-size=0x1000 -T user/user.ld -o $@ $<
+
+$(BUILD_DIR)/hello.bin: $(BUILD_DIR)/hello.elf
+	objcopy -O binary $< $@
+
+$(BUILD_DIR)/hello_blob.o: $(BUILD_DIR)/hello.bin
+	objcopy -I binary -O elf64-x86-64 -B i386:x86-64 $< $@
+	objcopy --add-section .note.GNU-stack=/dev/null \
+	        --set-section-flags .note.GNU-stack=noload,readonly $@
+
 $(BUILD_DIR)/isr.o: src/isr.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(BUILD_DIR)/idt.o: src/idt.c src/idt.h src/irq.h src/vga.h src/vm.h | $(BUILD_DIR)
+$(BUILD_DIR)/idt.o: src/idt.c src/idt.h src/irq.h src/vga.h src/vm.h src/syscall.h src/sched.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/syscall.o: src/syscall.c src/syscall.h src/syscall_abi.h src/idt.h src/vm.h src/sched.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/gdt.o: src/gdt.c src/gdt.h src/vga.h | $(BUILD_DIR)
@@ -78,25 +101,35 @@ $(BUILD_DIR)/pit.o: src/pit.c src/pit.h src/io.h | $(BUILD_DIR)
 $(BUILD_DIR)/timer.o: src/timer.c src/timer.h src/pit.h src/irq.h src/pic.h src/sched.h src/vga.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/sched.o: src/sched.c src/sched.h src/heap.h src/timer.h src/vga.h | $(BUILD_DIR)
+$(BUILD_DIR)/sched.o: src/sched.c src/sched.h src/heap.h src/timer.h src/vga.h src/vm.h src/gdt.h src/usermode.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/switch.o: src/switch.asm | $(BUILD_DIR)
 	$(AS) $(ASFLAGS) $< -o $@
+
+$(BUILD_DIR)/user_entry.o: src/user_entry.asm | $(BUILD_DIR)
+	$(AS) $(ASFLAGS) $< -o $@
+
+$(BUILD_DIR)/usermode.o: src/usermode.c src/usermode.h src/vga.h src/vm.h src/pmm.h src/sched.h src/timer.h src/syscall.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
 
 $(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/vga.o \
            $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o $(BUILD_DIR)/gdt.o $(BUILD_DIR)/irq.o \
            $(BUILD_DIR)/pic.o $(BUILD_DIR)/keyboard.o \
            $(BUILD_DIR)/mb2.o $(BUILD_DIR)/pmm.o $(BUILD_DIR)/vm.o \
            $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
-           $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o src/linker.ld
+           $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o \
+           $(BUILD_DIR)/syscall.o $(BUILD_DIR)/usermode.o $(BUILD_DIR)/user_entry.o \
+           $(BUILD_DIR)/hello_blob.o src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/kernel.o \
 	      $(BUILD_DIR)/vga.o $(BUILD_DIR)/isr.o $(BUILD_DIR)/idt.o \
 	      $(BUILD_DIR)/gdt.o $(BUILD_DIR)/irq.o $(BUILD_DIR)/pic.o \
 	      $(BUILD_DIR)/keyboard.o \
 	      $(BUILD_DIR)/mb2.o $(BUILD_DIR)/pmm.o $(BUILD_DIR)/vm.o \
 	      $(BUILD_DIR)/heap.o $(BUILD_DIR)/pit.o $(BUILD_DIR)/timer.o \
-	      $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o
+	      $(BUILD_DIR)/sched.o $(BUILD_DIR)/switch.o \
+	      $(BUILD_DIR)/syscall.o $(BUILD_DIR)/usermode.o $(BUILD_DIR)/user_entry.o \
+	      $(BUILD_DIR)/hello_blob.o
 
 iso: $(ISO)
 

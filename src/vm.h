@@ -27,6 +27,15 @@
 /* 每个地址空间独立的测试区: PML4[128], 创建空间时不复制。 */
 #define VM_SPACE_TEST_BASE 0x0000400000000000ULL
 
+/*
+ * 用户地址空间: PML4[129](VA 的 bit39=1, 即 0x408000000000 起)。
+ * 每进程独立; vm_create_space 不复制这一项。M10 的布局:
+ *   代码 [VM_USER_BASE, VM_USER_BASE+64KB)    P|U(只读)
+ *   用户栈 [VM_USER_TOP-4096, VM_USER_TOP)    P|U|W
+ */
+#define VM_USER_BASE 0x0000408000000000ULL
+#define VM_USER_TOP  0x0000408000200000ULL
+
 /* 一张页表恰好 512 项, 每项 8 字节 = 4KB, 与页大小一致。 */
 typedef struct {
     uint64_t entry[512];
@@ -46,6 +55,19 @@ page_table_t *vm_current_space(void);
  *       目标 PTE 已存在 / 中途遇到大页。
  */
 int vm_map(page_table_t *space, uint64_t va, uint64_t pa, uint64_t flags);
+
+/*
+ * 建立用户映射: 与 vm_map 相同的对齐/越界/重复检查, 但要求
+ * va 落在 [VM_USER_BASE, VM_USER_TOP); 沿途新建的 PML4E/PDPTE/PDE 一律
+ * PRESENT|WRITE|USER, 叶子带 flags|USER。已有中间项缺 USER 时返回 -1。
+ */
+int vm_map_user(page_table_t *space, uint64_t va, uint64_t pa, uint64_t flags);
+
+/*
+ * 校验 [va, va+len) 全部落在用户区, 且每一页的四级页表项都带 PRESENT|USER。
+ * 供系统调用 copyin 使用: 返回 0 全部可用, -1 有任一页不满足。
+ */
+int vm_user_check(page_table_t *space, uint64_t va, uint64_t len);
 
 /* 拆除映射, 返回旧物理地址; 未映射返回 0。不释放物理帧。 */
 uint64_t vm_unmap(page_table_t *space, uint64_t va);

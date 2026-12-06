@@ -30,6 +30,7 @@
 #include "vga.h"
 #include "idt.h"
 #include "gdt.h"
+#include "syscall.h"
 #include "pmm.h"
 #include "vm.h"
 #include "heap.h"
@@ -37,6 +38,7 @@
 #include "keyboard.h"
 #include "timer.h"
 #include "sched.h"
+#include "usermode.h"
 
 /*
  * M6 用例开关。一次运行只能验一条:
@@ -94,6 +96,9 @@ void kmain(uint64_t mb_info) {
             __asm__ volatile ("cli; hlt");
         }
     }
+
+    /* M10: 0x80 用户系统调用门。只改 IDT 第 128 项, 必须在 idt_init 之后。 */
+    syscall_init();
 
     /* 只读 CR3 记录内核 PML4, 必须在 pmm_init 之前:
        之后 #PF 处理器要靠一个有效的 kernel_space。 */
@@ -182,6 +187,18 @@ void kmain(uint64_t mb_info) {
      */
     if (sched_self_test() != 0) {
         vga_printf("M9/SCHED: self-test failed, halt\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
+    }
+
+    /*
+     * M10: 用户态自检。排在 M9 之后: sched_self_test 占用槽 1~3 并留下 DEAD,
+     * 用户自检用 4/5/6; 同一启动不重跑 sched_self_test。
+     * 此时 IF=1(timer_self_test 留下的状态), 等待用户线程时靠 IRQ0 轮转。
+     */
+    if (user_self_test() != 0) {
+        vga_printf("M10/USER: self-test failed, halt\n");
         for (;;) {
             __asm__ volatile ("cli; hlt");
         }

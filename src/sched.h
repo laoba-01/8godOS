@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "vm.h"   /* page_table_t: 用户线程要记录自己的地址空间 */
 
 #define SCHED_MAX_THREADS    8          /* 线程 0 + 7 个创建槽 */
 #define THREAD_STACK_SIZE    0x4000U    /* 每线程 16KB = 4 页 */
@@ -38,13 +39,41 @@ typedef struct {
     const char *name;          /* 指向调用者持有的字符串字面量, 不拷贝 */
     thread_state_t state;
     uint64_t id;
+
+    /* M10: 用户线程字段。内核线程 is_user=0、space=NULL。 */
+    int is_user;
+    page_table_t *space;
+    uint64_t user_entry;        /* ring3 入口 VA */
+    uint64_t user_stack_top;    /* 用户栈顶 VA */
+    int exit_cause;             /* 0=在跑, 1=exit 系统调用, 2=异常被杀 */
+    long exit_code;
 } thread_t;
 
 /* 建线程 0(main), 清空线程表。必须在 timer_init 之前调用。 */
 void sched_init(void);
 
-/* 创建一个线程; 成功返回 id(>=1), 失败返回 -1。 */
+/* 创建一个内核线程; 成功返回 id(>=1), 失败返回 -1。 */
 int thread_create(const char *name, void (*fn)(void));
+
+/*
+ * 创建一个用户线程: 线程入口在 ring3, 使用独立地址空间 space。
+ * entry 是用户态 RIP, stack_top 是用户栈顶(16 字节对齐)。
+ * 成功返回 id(>=1), 失败返回 -1。内核栈仍由 thread_create_common 分配。
+ */
+int thread_create_user(const char *name, uint64_t entry, uint64_t stack_top,
+                       page_table_t *space);
+
+/*
+ * 终止当前线程(用户 exit 或用户态异常被杀): 写退出信息、标 DEAD、置
+ * need_resched 并调度走。不返回。用户终止不碰 M9 的 dead_count。
+ */
+void thread_terminate_current(int cause, long code) __attribute__((noreturn));
+
+/* 读取已终止线程的退出信息; 未终止/非法 id 返回 -1。 */
+int sched_exit_info(uint64_t id, int *cause, long *code);
+
+/* 当前线程 id(系统调用 getpid 用)。 */
+uint64_t sched_current_id(void);
 
 /* 协作让出: 只允许线程上下文、IF=1 时调用。 */
 void thread_yield(void);

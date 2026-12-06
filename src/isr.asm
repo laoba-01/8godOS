@@ -17,6 +17,7 @@ bits 64
 
 extern isr_handler
 global isr_stub_table
+global isr_stub_128     ; M10: 用户系统调用门(不入 48 项分发表)
 
 section .rodata
 isr_stub_table:
@@ -98,6 +99,10 @@ ISR_NOERR 44    ; IRQ12 PS/2 鼠标
 ISR_NOERR 45    ; IRQ13 FPU
 ISR_NOERR 46    ; IRQ14 主 IDE
 ISR_NOERR 47    ; IRQ15 从 IDE
+
+; M10: 0x80 系统调用。仍走 ISR_NOERR: 压 dummy 0 + 向量号 128,
+; 与异常/IRQ 共用 common stub; iDPL=3 的门在 syscall_init 里单独填。
+ISR_NOERR 128   ; syscall (int $0x80)
 
 isr_common:
     ; x86_64 没有 pusha/popa, 15 个通用寄存器手动压。

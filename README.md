@@ -16,6 +16,7 @@
 | M7 | 外部中断(PIC + 键盘) | ✅ 完成 |
 | M8 | 内存管理(物理 + 虚拟 + 按需分页 + 堆) | ✅ 完成 |
 | M9 | 定时器与抢占式内核线程(PIT 100Hz + round-robin) | ✅ 完成 |
+| M10 | 用户态与系统调用(TSS + ring3 + `int 0x80`) | ✅ 完成 |
 
 详细技术方案与路线图见 [`计划书.md`](计划书.md)。
 
@@ -112,9 +113,21 @@ qemu-system-x86_64 -cdrom build/os.iso
 │   ├── pit.c / pit.h # 8254 通道 0 编程, 100Hz(M9)
 │   ├── timer.c /     # IRQ0 handler + tick + 自检(M9)
 │   │   timer.h
-│   ├── sched.c /     # 线程表、round-robin、thread_*(M9)
+│   ├── sched.c /     # 线程表、round-robin、thread_*;M10 用户线程/CR3/RSP0
 │   │   sched.h
-│   └── switch.asm    # context_switch + thread_entry_trampoline(M9)
+│   ├── switch.asm    # context_switch + thread_entry_trampoline(M9)
+│   ├── gdt.c / gdt.h # 运行时 GDT + TSS(用户段、RSP0)(M10)
+│   ├── syscall.c /   # 0x80 门、write/getpid/exit、CPL3 异常终止(M10)
+│   │   syscall.h
+│   ├── syscall_abi.h # 调用号 + 用户态 int 0x80 内联包装(M10)
+│   ├── usermode.c /  # flat binary 装载、用户自检(M10)
+│   │   usermode.h
+│   └── user_entry.asm # iretq 下 ring3(M10)
+├── user/
+│   ├── user.ld      # 用户程序链接脚本(固定 0x408000000000)(M10)
+│   ├── hello.c      # ring3 hello: write/getpid/exit(M10)
+│   ├── probe.c      # 坏指针 write + 自旋等待 IRQ0 抢占(M10)
+│   └── crash.c      # 写地址 0 验证异常只杀进程(M10)
 ├── tools/
 │   └── decode_vga.py # 显存 dump 解码器(取证用, 故意放在 build/ 之外)
 ├── grub/

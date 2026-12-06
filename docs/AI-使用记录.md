@@ -54,24 +54,30 @@
 |------|------|------|
 | `src/boot.asm` | **混合** | M1/M2 由队员编写。AI 于 2026-09-11 **应队员要求**（「把注释全删了吧」）发出 9 次 Edit，**内容为纯删注释（指令行逐字未变）**，且这些改动**未进入任何提交**——M7 之前该文件与 M2 提交 `b0186ac` 逐字一致。AI 于 2026-10-11（M7 Task 1）应队员要求（「汇编和链接我都不会，你帮我写吧」）把引导期结构迁入 `.bootstrap` 段、加 `.bss` 清零循环（见第三节）。 |
 | `src/linker.ld` | **混合** | M1 由队员编写。AI 于 2026-10-11（M7 Task 1）新增 `.bootstrap` 输出段与 `__bss_start`/`__bss_end` 夹子。 |
-| `src/kernel.c` | **混合** | M3 的 `kmain` 由队员手写。AI 于 09-14、09-15 整写（M5 结构调整）、09-17 整写（M6 增加 `idt_init()` 与异常用例开关）、10-12 加 `m7_probe()`/`M7_CASE` 探路开关、10-13 应队员要求删去 `kmain` 开头的 M5 遗留输出（两行 `vga_printf` 自检 + `M5: VGA terminal` 一行；副作用：启动路径上不再覆盖 `%c`/`%s`/`%%`/`%d`/`%u`/`%x`/`%p`）、11-01/11-02（M8 Task 1/2 接 `pmm_init` 与自检）、11-07（Task 3~6：`vm_init`、`heap_init`、`vm_self_test`、`heap_self_test`；Task 5 订正 `M6_CASE==4` 的故障地址）、11-21（M9 Task 1：`timer_init(100)` 初始化序列与 `timer_self_test`；Task 2：`sched_init()` 与 `sched_self_test()`）。 |
+| `src/kernel.c` | **混合** | M3 的 `kmain` 由队员手写。AI 于 09-14、09-15 整写（M5 结构调整）、09-17 整写（M6 增加 `idt_init()` 与异常用例开关）、10-12 加 `m7_probe()`/`M7_CASE` 探路开关、10-13 应队员要求删去 `kmain` 开头的 M5 遗留输出（两行 `vga_printf` 自检 + `M5: VGA terminal` 一行；副作用：启动路径上不再覆盖 `%c`/`%s`/`%%`/`%d`/`%u`/`%x`/`%p`）、11-01/11-02（M8 Task 1/2 接 `pmm_init` 与自检）、11-07（Task 3~6：`vm_init`、`heap_init`、`vm_self_test`、`heap_self_test`；Task 5 订正 `M6_CASE==4` 的故障地址）、11-21（M9 Task 1：`timer_init(100)` 初始化序列与 `timer_self_test`；Task 2：`sched_init()` 与 `sched_self_test()`）。M10（12-04/12-06）：`gdt_init()`/`syscall_init()` 接入与 `user_self_test()` 调用。 |
 | `src/vga.h` | **AI 生成** | 2026-09-14 由 AI 整写（队员要求「vga.h写吧,头文件何函数都还没声明」）。 |
 | `src/vga.c` | **混合** | M5 拆分后，AI 于 09-15 整写（队员要求「剩下的你直接帮我写吧,今晚M5要完工」）；M6 的 `vga_printf` 与 `%X` 由 AI 于 09-17 生成。 |
 | `src/io.h` | **队员手写** | M5 编写，AI 未改动。 |
-| `src/isr.asm` | **AI 生成** | 2026-09-17，M6。M7（10-12）：stub 表 32 → 48，`32~47` 全用 `ISR_NOERR`。 |
-| `src/idt.c` | **AI 生成** | 2026-09-17，M6 整写。M7（10-12）：`idt_init` 补填 `32~47` 门。M7（10-13）：`isr_handler` 的 `vector >= IDT_IRQ_BASE` 分支 —— **原档位 🔴（队员写），队员走出效率出口「我只会写伪代码，真代码你来写吧」，由 AI 代写**（队员已给出 `>=` 的比较方向，AI 补上比较对象与 `return`）。 |
-| `src/idt.h` | **AI 生成** | 2026-09-17，M6。M7（10-12）：加 `IDT_IRQ_BASE`/`IDT_IRQ_LAST`/`IDT_IRQ_COUNT`。M8 Task 5（11-07）：`isr_handler` 加 `#PF` 恢复分支（`vector == 14 && vm_handle_page_fault(r)`）。 |
+| `src/isr.asm` | **AI 生成** | 2026-09-17，M6。M7（10-12）：stub 表 32 → 48，`32~47` 全用 `ISR_NOERR`。M10 Task 2：新增 `isr_stub_128`（不入 48 项分发表）。 |
+| `src/idt.c` | **AI 生成** | 2026-09-17，M6 整写。M7（10-12）：`idt_init` 补填 `32~47` 门。M7（10-13）：`isr_handler` 的 `vector >= IDT_IRQ_BASE` 分支 —— **原档位 🔴（队员写），队员走出效率出口「我只会写伪代码，真代码你来写吧」，由 AI 代写**（队员已给出 `>=` 的比较方向，AI 补上比较对象与 `return`）。M10 Task 2：`idt_set_gate` 与 0x80 分流；Task 3：CPL3 异常分支 `user_fault_kill`；Task 4：ring3 IRQ0 计数。 |
+| `src/idt.h` | **AI 生成** | 2026-09-17，M6。M7（10-12）：加 `IDT_IRQ_BASE`/`IDT_IRQ_LAST`/`IDT_IRQ_COUNT`。M8 Task 5（11-07）：`isr_handler` 加 `#PF` 恢复分支（`vector == 14 && vm_handle_page_fault(r)`）。M10 Task 2：公开 `idt_set_gate(vec, handler, type_attr)`。 |
 | `src/mb2.c` / `mb2.h` | **AI 生成** | M8 Task 1（2026-11-01）：tag 遍历 + memory map 解析。 |
 | `src/pmm.c` / `pmm.h` | **AI 生成** | M8 Task 1（11-01）：multiboot2 信息结构映射 + 解析；Task 2（11-02）：位图帧分配器 + 恒等映射扩展 + 自检。 |
-| `src/vm.c` / `vm.h` | **AI 生成** | M8 Task 3（11-07）：四级遍历器、`vm_map`/`vm_unmap`；Task 4：`vm_create_space` + CR3 切换；Task 5：`#PF` 恢复 + 按需分页。 |
+| `src/vm.c` / `vm.h` | **AI 生成** | M8 Task 3（11-07）：四级遍历器、`vm_map`/`vm_unmap`；Task 4：`vm_create_space` + CR3 切换；Task 5：`#PF` 恢复 + 按需分页。M10 Task 2（12-04/12-06）：`vm_walk_flags` 中间层权限、`vm_map_user`、`vm_user_check`、`VM_USER_BASE/TOP`。 |
 | `src/heap.c` / `heap.h` | **AI 生成** | M8 Task 6（11-07）：堆块布局、`kmalloc`/`kfree`、切分/合并、自检。M9 Task 2（11-21）：自检末尾 `kfree(fill)`/`kfree(d)`，避免自检把堆占满导致线程栈分配失败。 |
-| `src/sched.c` / `sched.h` | **AI 生成** | M9 Task 2（2026-11-21）：线程表、`thread_create`/`thread_yield`/`thread_exit`、`pick_next`、`sched_preempt`、协作自检。原档位 🔴，效率出口。M9 Task 3：抢占自检（A/B 自旋）+ `thread_create` 的 `irq_save`/`irq_restore` 临界区（修 #DF 竞态）。M9 Task 4：`main resumed` 自检 + coop 退出后额外 `thread_yield()`（验证 `pick_next` 跳过 DEAD）。M9 Task 5 复查：`main resumed` 收紧为 `dead_count == 2`。 |
+| `src/sched.c` / `sched.h` | **AI 生成** | M9 Task 2（2026-11-21）：线程表、`thread_create`/`thread_yield`/`thread_exit`、`pick_next`、`sched_preempt`、协作自检。原档位 🔴，效率出口。M9 Task 3：抢占自检（A/B 自旋）+ `thread_create` 的 `irq_save`/`irq_restore` 临界区（修 #DF 竞态）。M9 Task 4：`main resumed` 自检 + coop 退出后额外 `thread_yield()`（验证 `pick_next` 跳过 DEAD）。M9 Task 5 复查：`main resumed` 收紧为 `dead_count == 2`。M10 Task 2（12-04/12-06）：用户线程字段、`thread_create_user`、`thread_terminate_current`、`sched_exit_info`、`sched_current_id`、切 CR3 + `TSS.RSP0`；Task 4：`sched_note_user_timer`/`sched_user_timer_count`。 |
 | `src/switch.asm` | **AI 生成** | M9 Task 2（11-21）：`context_switch` 保存/恢复 6 个 callee-saved 寄存器；`thread_entry_trampoline`。原档位 🔴，效率出口。 |
 | `src/pit.c` / `pit.h` | **AI 生成** | M9 Task 1（2026-11-21）：8254 通道 0 编程（`0x43`/`0x40`、分频 11932、方式 3）。原档位 🔴，队员「做吧」走效率出口。 |
 | `src/timer.c` / `timer.h` | **AI 生成** | M9 Task 1（11-21）：IRQ0 handler、tick 计数、`timer_init`/`timer_ticks`/`timer_self_test`。原档位 🔴，效率出口。M9 Task 3：`timer_irq` 调 `sched_tick()`。 |
+| `src/gdt.c` / `gdt.h` | **AI 生成** | M10 Task 1（2026-12-04）：运行时 GDT 7 项、TSS 104B、`gdt_init`/`tss_set_rsp0`、`sgdt`/`str` 自检。原档位 🔴，效率出口。 |
+| `src/syscall.c` / `syscall.h` | **AI 生成** | M10 Task 2（12-04/12-06）：0x80 门、`syscall_dispatch`、`write/getpid/exit`；Task 3：`user_fault_kill`（CPL3 异常只杀进程）。原档位 🔴，效率出口。 |
+| `src/syscall_abi.h` | **AI 生成** | M10 Task 2：调用号与用户态 `int $0x80` 内联包装。原档位 ⚪。 |
+| `src/usermode.c` / `usermode.h` | **AI 生成** | M10 Task 2：flat binary 装载、用户线程创建、hello 自检；Task 3/4：crash/probe 阶段。原档位 🔴，效率出口。 |
+| `src/user_entry.asm` | **AI 生成** | M10 Task 2：`user_enter` 构造 iretq 帧下 ring3。原档位 🔴，效率出口。 |
+| `user/user.ld`、`user/hello.c`、`user/probe.c`、`user/crash.c` | **AI 生成** | M10 Task 2~4：用户链接脚本与三个 ring3 自检程序。原档位 🔴（三个程序）/⚪（`user.ld`），效率出口。 |
 | `src/irq.c` | **AI 生成** | M7（10-12）**占位实现**（`irq_dispatch` 只打印向量号）。⚠ 原档位 🔴，Task 3 由队员从零重写；重写后本行与文件头声明一并改写。M9 Task 3（11-21）：`pic_send_eoi()` 之后调 `sched_preempt()`。 |
 | `src/irq.h` | **AI 生成** | M7（10-12）：`isr_reg_t` 与 `irq_dispatch` 原型。原档位 ⚪。 |
-| `Makefile` | **混合** | M1/M4 由队员编写；09-14、09-15、09-17、10-12、10-20 由 AI 增改构建规则；M8（11-01~11-07）由 AI 增加 `mb2.o`/`pmm.o`/`vm.o`/`heap.o` 及依赖；M9 Task 1（11-21）由 AI 增加 `pit.o`/`timer.o` 及依赖；M9 Task 2 由 AI 增加 `sched.o`/`switch.o` 及依赖；M9 Task 3 由 AI 给 `irq.o`/`timer.o` 补 `sched.h` 依赖。 |
+| `Makefile` | **混合** | M1/M4 由队员编写；09-14、09-15、09-17、10-12、10-20 由 AI 增改构建规则；M8（11-01~11-07）由 AI 增加 `mb2.o`/`pmm.o`/`vm.o`/`heap.o` 及依赖；M9 Task 1（11-21）由 AI 增加 `pit.o`/`timer.o` 及依赖；M9 Task 2 由 AI 增加 `sched.o`/`switch.o` 及依赖；M9 Task 3 由 AI 给 `irq.o`/`timer.o` 补 `sched.h` 依赖。M10（12-04/12-06）：新增 `gdt.o`/`syscall.o`/`usermode.o`/`user_entry.o`、用户程序构建管线（`hello/probe/crash` 的 `.o/.elf/.bin/_blob.o`）与 blob 链接项。 |
 | `tools/decode_vga.py` | **AI 生成** | 原版 09-15 由 AI 写入 `build/`（已随 `make clean` 丢失）；09-17 由 AI 重建并迁至 `tools/`。 |
 | `计划书.md` | **AI 生成 + 队员修订** | 2026-09-06 由 AI 起草（该会话首条请求即「帮我拟草一份计划书」）；此后各里程碑由 AI 逐次更新，队员审阅。M9 Task 5（11-21）：回填 §M9、进度改 M0~M9、订正 M7 的 IMR 期望。 |
 | `README.md` | **AI 生成 + 队员修订** | 09-08 由 AI 写入，其后多次由 AI 更新。M9 Task 5（11-21）：进度表加 M9、目录结构补 M9 源文件。 |
@@ -359,6 +365,64 @@
 
 ---
 
+### 2026-12-04 — M10 批准、实施计划与 Task 0/1
+
+| 队员请求 | 过程 |
+|---|---|
+| 批准 M10 设计 | 队员批准 spec;AI 写实施计划 Task 0~5;Task 0 基线回归并把 spec/计划入库;Task 1 运行时 GDT + TSS。 |
+
+**档位与本任务代码**:
+
+| 文件 | 档位 | 内容 |
+|---|---|---|
+| `src/gdt.h` | ⚪ | 选择子常量、`gdt_init`/`tss_set_rsp0` 原型 |
+| `src/gdt.c` | 🔴 → **效率出口** | 7 项 GDT、TSS 描述符拆分、`lgdt`/重载数据段/`ltr`、`sgdt`/`str`/RSP0 回读自检 |
+| `src/kernel.c` | 🟡 | `idt_init()` 之后接 `gdt_init()` |
+| `Makefile` | ⚪ | `gdt.o` 规则与链接项 |
+
+**验收**:
+
+- GREEN:`M10/GDT: user segs + TSS PASS`;M8/M9 全 PASS;`Hello, kernel!`。✅
+- 负对照(去掉 `ltr`):`M10/GDT: FAIL str=0x0000`,随后停机;还原后 GREEN。✅
+- 取证订正:GDT PASS 行在最终 25 行屏上会被 M8/M9 输出滚掉,验收改为早帧看 GDT、晚帧看 M8/M9 两帧,Task 1 之后沿用。
+
+### 2026-12-06 — M10 Task 2~5:ring3、系统调用、crash/probe 与回归
+
+| 队员请求 | 过程 |
+|---|---|
+| 「继续未完成的任务」 | 从 Task 2 未提交的工作区继续:先构建并跑 hello GREEN,补负对照 3 并还原;随后按计划完成 Task 3/4/5 —— 每任务实现、GREEN、负对照、还原复验、提交。 |
+
+**档位与本任务代码**:
+
+| 文件 | 档位 | 内容 |
+|---|---|---|
+| `src/vm.c` / `vm.h` | 🔴 → **效率出口** | `vm_walk_flags`(中间层权限)、`vm_map_user`(全链路 U/S)、`vm_user_check`(逐页四级校验)、用户区常量 |
+| `src/sched.c` / `sched.h` | 🔴 → **效率出口** | 用户线程字段、`thread_create_user`、`thread_terminate_current`、`sched_exit_info`/`sched_current_id`、切 CR3 + `TSS.RSP0`、ring3 IRQ0 计数 |
+| `src/idt.c` / `idt.h` | 🔴 → **效率出口** | `idt_set_gate`、0x80 分流、CPL3 异常分流、ring3 IRQ0 计数钩子 |
+| `src/isr.asm` | 🟡 → 效率出口 | `isr_stub_128`,`ISR_NOERR 128` |
+| `src/syscall.c` / `syscall.h` | 🔴 → **效率出口** | 0x80 门、`syscall_dispatch`、`syscall_write`(copyin 校验)、`getpid`、`exit`、`user_fault_kill` |
+| `src/syscall_abi.h` | ⚪ | 调用号与用户态内联包装 |
+| `src/usermode.c` / `usermode.h` | 🔴 → **效率出口** | flat binary 装载、hello/probe/crash 三段自检与 `wait_user` |
+| `src/user_entry.asm` | 🔴 → **效率出口** | `user_enter` 的 iretq 帧 |
+| `user/user.ld` | ⚪ | 固定 `0x408000000000`;`ASSERT` 拒绝 `.data/.bss` |
+| `user/hello.c`、`probe.c`、`crash.c` | 🔴 → **效率出口** | 三个 ring3 自检程序 |
+| `Makefile` | ⚪ | 用户程序构建管线与 blob 链接 |
+| `src/kernel.c` | 🟡 | `syscall_init()`、`user_self_test()` |
+
+**验收(按任务)**:
+
+- Task 2:RED `M10/USER: FAIL not implemented` + 停机;GREEN `hello from ring3` / `exit pid=4 code=4` / `hello PASS` / `self-test PASS`。负对照 3(不写 RSP0):QEMU triple fault 提前退出,`-no-shutdown` 取证无 hello、`v=08=1`;还原后 GREEN。✅
+- Task 3:RED 用户 #PF 落内核 panic(`EXCEPTION 0x0E err=0x7 cr2=0`);GREEN `fault pid=5 ... killed` / `fault killed PASS`。负对照 1(中间层缺 USER):`vec=0x0E err=0x5 rip=0x408000000000`,无 hello;负对照 2(DPL=0):`vec=0x0D err=0x402`,无 hello;负对照 5(去掉 CPL3 分支):内核停在 `EXCEPTION 0x0E`,无 `fault killed PASS`。三者还原后 GREEN。✅
+- Task 4:probe `bad pointer rejected`;`ring3 preempt count=917`;crash pid=6。负对照 4(去掉 `vm_user_check`):内核 CPL0 #PF,`cs=0x08 cr2=0x408000180000`,无 rejected;还原后 GREEN。✅
+- Task 5:256MB/512MB 全量 PASS;`-d int` `v=08=0`/`v=80=10`/`v=20=8827`;`sendkey h` 回显;M6 #DE/#PF 回归;五条负对照汇总见 §四。✅
+
+**发现/订正**:
+
+1. 负对照 3 的 QEMU 在 triple fault 后直接退出(即使 `-no-reboot`),管道里的 `memsave` 来不及执行;改用 `-no-shutdown -d int` 留住现场。已在计划与计划书留注。
+2. 计划 Task 5 Step 5 写「free 比 M9 少若干帧,由 M10 用户空间/页表泄漏所致」不准确:`M8/PMM: total/free` 在 `pmm_self_test` 开始时打印,此时 M10 用户空间尚未创建;实测少 1 帧来自内核镜像变大,用户空间泄漏发生在此之后。计划书 §M10 已按实测记录。
+
+---
+
 ## 四、AI 生成内容的错误与发现方式
 
 > 对应赛规第④条。以下均为**实际发生**并被发现、修正的错误。
@@ -378,8 +442,22 @@
 | 11 | **`thread_create()` 的发布顺序被编译器重排**：`t->state = RUNNABLE` 被插到 4 个栈页预 fault 中间；定时器恰好在这个窗口抢占，`pick_next` 选中新线程，`context_switch` 在未映射的栈页上 `pop` → `#PF` → `#DF` → triple fault | AI（M9 Task 3 实现） | Task 3 Step 5 的 `-d int` 日志：`v=20` 只有 22 次、`v=08=1`；异常现场 `RIP=0x103cf0`（`context_switch` 的 `pop`）、`CR2=RSP=0xffff80000001cfc8`（新线程初始帧 `top-56`），反汇编显示 `state=RUNNABLE` 的存储排在 `movb $0,0x1000(%rax)` 之前 | `thread_create` 全程 `irq_save`/`irq_restore`（保存/恢复 IF），并在 `state=RUNNABLE` 前加编译器 `memory` 屏障。修复后 8 次 `-d int` 运行 `v=08=0`，`v=20` 约 880 次/10s |
 | 12 | 计划 Task 4 的负对照 A 假设「coop 退出后主线程还会 `thread_yield()`」，但 `thread_exit()` 的 `sched_preempt()` 会直接把控制权交回 main，main 随即 `break`，DEAD 线程永远轮不到 | AI（计划 Task 4） | 第一次按计划做负对照（`pick_next` 改成 `state != UNUSED`）仍打印 `coop PASS`，说明没测到 DEAD 跳过 | 在 coop 等待循环后补一次显式 `thread_yield()`；负对照随即按预期停在 `M9/PIT`、无 `coop PASS`。该 yield 保留在正式自检里 |
 | 13 | M9 Task 4 的 `main resumed` 自检只看 `a_done && b_done`；两个标志在 `thread_exit()` **之前**置位，worker 被 tick 抢占时仍可能是 RUNNABLE，自检会假通过 | AI（自检设计） | M9 完成后独立代码审查指出；随后临时让 spinA 只置 `a_done`、不调 `thread_exit()` 复现：旧自检仍打印 `main resumed PASS` | `thread_exit()` 在 `state = THREAD_DEAD` 后累加 `dead_count`；自检等待 `dead_count == 2`。同一临时改动下正确打印 `dead=1 ... FAIL`，恢复后正常路径复验 PASS |
+| 14 | M10 实施计划 Task 2 Step 7 的负对照 3 取证假设 `memsave` 在 triple fault 后仍能执行；QEMU 在 `-no-reboot` 下 triple fault 直接退出，管道命令未送达 | AI（计划） | 首次负对照运行后 `build/m10_t2_neg3.bin` 不存在，QEMU 日志只有 monitor banner | 改用 `-no-shutdown` 留住现场并加 `-d int`：屏幕无 hello、`v=08=1`；还原后 GREEN。计划与计划书已留订正 |
+| 15 | M10 计划 Task 5 Step 5 写「512MB free 比 M9 少若干帧，由 M10 用户空间/页表泄漏所致」；该打印发生在 `pmm_self_test` 开始、用户空间创建之前 | AI（计划） | 512MB 取证时实测仅少 1 帧，读 `pmm.c` 确认 `M8/PMM: total/free` 的打印时机 | 计划书 §M10 按实测记录为「少 1 帧，来自内核镜像变大」；M10 泄漏不体现在该数 |
 
 **第 8 条是 AI 造成实际损失的记录**，按赛规「AI 生成内容是否存在错误、如何发现修正验证」如实登记，不作隐瞒。
+
+### M10 五条负对照（2026-12-06）
+
+每条都先故意改坏、取证、还原，再重跑 GREEN；没有还原复验的不算通过。
+
+| # | 故意改坏 | 预测症状 | 实测 | 还原后复验 |
+|---|---|---|---|---|
+| 1 | `vm_map_user` 中间层只给 P+W（叶子仍带 USER） | hello 第一条取指 #PF，无 hello | `fault pid=4 vec=0x0E err=0x5 rip=0x408000000000 killed`；`hello FAIL cause=2 code=14`；无 hello ✅ | `m10_t3_green2.bin` 全 PASS ✅ |
+| 2 | 0x80 门改 `0x8E`（DPL=0） | 用户 `int $0x80` → #GP，无 hello | `vec=0x0D err=0x402`，无 hello ✅ | Task 3 最终 GREEN 全 PASS ✅ |
+| 3 | 切用户线程前不写 `TSS.RSP0` | 换栈到 0 → #DF/triple fault，黑屏/重启 | QEMU 提前退出；`-no-shutdown` 屏幕无 hello，`v=08=1` ✅ | `m10_t2_green.bin` 全 PASS ✅ |
+| 4 | `syscall_write` 去掉 `vm_user_check` | 内核 CPL0 解引用坏指针 → panic，无 `bad pointer rejected` | `EXCEPTION 0x0E`，cs=0x08，cr2=0x408000180000，err=0；无 rejected ✅ | `m10_t4_green.bin` 全 PASS ✅ |
+| 5 | 注释掉 `idt.c` 的 CPL3 异常分支 | 用户 #PF 把内核停死，无 `fault killed PASS` | 内核停在 `EXCEPTION 0x0E err=0x7`，无 `fault killed PASS` ✅ | Task 3 最终 GREEN 全 PASS ✅ |
 
 > **关于 09-11 `boot.asm` 注释删除的说明**：编写本记录时，曾将其登记为「AI 越界删除队员注释」。经回查会话上下文，触发它的是队员 11:19 的明确要求「把注释全删了吧」，**不属于 AI 错误**，已移出本表、改写至第三节。
 

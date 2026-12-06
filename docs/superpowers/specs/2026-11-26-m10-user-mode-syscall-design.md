@@ -478,3 +478,14 @@ int  sched_exit_info(uint64_t id, int *cause, long *code);
 /* usermode.h */
 int  user_self_test(void);
 ```
+
+---
+
+## 实施订正（2026-12-06）
+
+实施与设计无行为分歧；以下为落地时补充的接口与取证口径，不改变 §5 的设计：
+
+- **接口补充**：实施新增 `sched_current_id()`（`getpid` 与故障打印需要）、`user_fault_kill()`（原型在 `syscall.h`）、`idt_set_gate()`（`idt.h`），`user_enter` 原型放在 `usermode.h`。
+- **链接细节**：`user_entry.asm` 与 objcopy 生成的 blob 均补 `.note.GNU-stack`，避免新增 ld 的可执行栈警告；构建仍只有 M5 登记的两条 ld 警告。
+- **负对照 3 取证**：QEMU 在 triple fault 后会直接退出（`-no-reboot` 下 `memsave` 来不及执行），实际用 `-no-shutdown -d int` 取证 —— 屏幕无 `hello from ring3`、`v=08` 计数为 1；还原后 GREEN。
+- **512MB 回归的 free**：`M8/PMM: total=262144 free=130753`，比 M9 的 130754 少 1 帧，来自内核镜像（嵌入 hello/probe/crash 三个 blob）变大；该行在 `pmm_self_test` 开始时打印，M10 用户空间的帧泄漏发生在此之后，不体现在这个数上。

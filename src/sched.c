@@ -30,6 +30,9 @@ static volatile int need_resched;
 
 static uint64_t switches;
 
+/* M10: ring3 被 IRQ0 打断的次数(probe 自检用)。tick 在 IF=0 的路径不增。 */
+static volatile uint64_t user_timer_count;
+
 static volatile uint64_t coop_count;
 static volatile int coop_done;
 
@@ -57,6 +60,7 @@ static inline void irq_restore(uint64_t flags) {
 }
 
 void sched_init(void) {
+    user_timer_count = 0;
     for (size_t i = 0; i < SCHED_MAX_THREADS; i++) {
         threads[i].rsp = 0;
         threads[i].stack_base = NULL;
@@ -333,6 +337,14 @@ int sched_exit_info(uint64_t id, int *cause, long *code) {
 
 uint64_t sched_current_id(void) {
     return current->id;
+}
+
+void sched_note_user_timer(void) {
+    user_timer_count++;
+}
+
+uint64_t sched_user_timer_count(void) {
+    return user_timer_count;
 }
 
 uint64_t sched_switches(void) {

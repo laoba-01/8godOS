@@ -156,6 +156,10 @@ void isr_handler(regs_t *r) {
     }
 
     if (r->vector >= IDT_IRQ_BASE) {
+        /* M10: ring3 被 IRQ0 抢占的次数, probe 自检据此断言 >0。 */
+        if (r->vector == IDT_IRQ_BASE && (r->cs & 3) == 3) {
+            sched_note_user_timer();
+        }
         irq_dispatch(r);
         return;      /* 返回 common stub → pop 掉现场 → iretq 回到被打断的那条指令之后 */
     }

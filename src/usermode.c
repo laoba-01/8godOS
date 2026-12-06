@@ -1,7 +1,7 @@
 /*
  * 来源声明 —— 详见 docs/AI-使用记录.md
  *   AI 生成: 2026-12-04, M10 Task 2。原档位 🔴(flat binary 装载与用户线程生命周期)。
- *            Task 3 已加 crash 阶段; Task 4 会加 probe 阶段。
+ *            Task 3 加 crash, Task 4 加 probe(坏指针 + ring3 抢占计数)。
  *
  * 本文件只回答一个问题: 怎么把一个构建期嵌入的 flat binary 变成一个
  * 可被调度器接管的用户线程?
@@ -25,6 +25,8 @@
 /* 构建期嵌进内核的 flat binary(objcopy -I binary 生成的符号)。 */
 extern const uint8_t _binary_build_hello_bin_start[];
 extern const uint8_t _binary_build_hello_bin_end[];
+extern const uint8_t _binary_build_probe_bin_start[];
+extern const uint8_t _binary_build_probe_bin_end[];
 extern const uint8_t _binary_build_crash_bin_start[];
 extern const uint8_t _binary_build_crash_bin_end[];
 
@@ -136,7 +138,34 @@ int user_self_test(void) {
 
     vga_printf("M10/USER: hello PASS\n");
 
-    /* crash: 槽 5, 用户态 #PF 必须只杀进程 */
+    /* probe: 槽 5, 坏指针必须被拒; 自旋期间 ring3 必须被 IRQ0 打断过 */
+    id = user_load(_binary_build_probe_bin_start,
+                   _binary_build_probe_bin_end, "probe");
+    if (id < 0) {
+        vga_printf("M10/USER: FAIL load probe\n");
+        return -1;
+    }
+
+    if (wait_user(id, &cause, &code) != 0) {
+        vga_printf("M10/USER: FAIL probe timeout\n");
+        return -1;
+    }
+
+    if (cause != 1 || code != id) {
+        vga_printf("M10/USER: probe FAIL cause=%d code=%ld\n", cause, code);
+        return -1;
+    }
+
+    if (sched_user_timer_count() == 0) {
+        vga_printf("M10/USER: probe FAIL no ring3 preempt\n");
+        return -1;
+    }
+
+    vga_printf("M10/USER: probe PASS\n");
+    vga_printf("M10/USER: ring3 preempt count=%lu PASS\n",
+               (unsigned long)sched_user_timer_count());
+
+    /* crash: 槽 6, 用户态 #PF 必须只杀进程 */
     id = user_load(_binary_build_crash_bin_start,
                    _binary_build_crash_bin_end, "crash");
     if (id < 0) {

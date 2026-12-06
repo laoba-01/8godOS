@@ -75,6 +75,10 @@ int sched_exit_info(uint64_t id, int *cause, long *code);
 /* 当前线程 id(系统调用 getpid 用)。 */
 uint64_t sched_current_id(void);
 
+/* ring3 被 IRQ0 打断时由 idt.c 调用; 计数供 probe 自检断言 >0。 */
+void sched_note_user_timer(void);
+uint64_t sched_user_timer_count(void);
+
 /* 协作让出: 只允许线程上下文、IF=1 时调用。 */
 void thread_yield(void);
 
